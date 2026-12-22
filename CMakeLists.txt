@@ -22,6 +22,8 @@ logos_module(
         src/LEZAccountFilterModel.cpp
         src/lez_intents.h
         src/lez_intents.cpp
+        src/accounts_select.h
+        src/accounts_select.cpp
         src/deposit_requests.h
         src/deposit_requests.cpp
         src/deposit_target.h

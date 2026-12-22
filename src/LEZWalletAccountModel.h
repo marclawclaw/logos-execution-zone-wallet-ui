@@ -56,6 +56,8 @@ public:
     // source of truth for which accounts the wallet actually owns. Falls back to
     // `defaultValue` if the account isn't found.
     bool isPublicAccount(const QString& accountId, bool defaultValue = true) const;
+    // Whether `accountId` is one of the wallet's public accounts, and its name ("" for none).
+    bool publicAccountName(const QString& accountId, QString* name) const;
 
 signals:
     void countChanged();

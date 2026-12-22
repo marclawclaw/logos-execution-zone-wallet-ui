@@ -5,7 +5,7 @@
   "type": "ui_qml",
   "interface": "universal",
   "category": "testing",
-  "description": "Test fixture: an app whose backend asks intents_module for lez.choose_deposit_account and shows what came back, and answers the intents the LEZ app asks for (not a real app)",
+  "description": "Test fixture: an app whose backend asks intents_module for lez.choose_deposit_account and lez.accounts.select and shows what came back, and answers the intents the LEZ app asks for (not a real app)",
   "main": "lez_intent_probe_plugin",
   "backend": "module",
   "view": "qml/Main.qml",
@@ -15,7 +15,8 @@
     { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
   ],
   "uses": [
-    { "intent": "lez.choose_deposit_account", "cardinality": "single" }
+    { "intent": "lez.choose_deposit_account", "cardinality": "single" },
+    { "intent": "lez.accounts.select", "cardinality": "single" }
   ],
   "provides": [
     { "intent": "blockchain.bridge", "handoff": true },

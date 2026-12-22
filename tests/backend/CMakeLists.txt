@@ -13,10 +13,19 @@ add_executable(backend_test
     backend_test.cpp
     ${SRC}/lez_intents.h
     ${SRC}/lez_intents.cpp
+    ${SRC}/accounts_select.cpp
     ${SRC}/deposit_requests.cpp)
 # logos_module_context.h is the SDK's own (LOGOS_SDK_INCLUDE); logos_sdk.h is the fake.
 target_include_directories(backend_test BEFORE PRIVATE fakes ${SRC} ${LOGOS_SDK_INCLUDE})
 target_link_libraries(backend_test PRIVATE Qt6::Core Qt6::Test)
+
+# lez.accounts.select's request and receipt: Qt Core alone.
+add_executable(accounts_select_test
+    accounts_select_test.cpp
+    ${SRC}/accounts_select.h
+    ${SRC}/accounts_select.cpp)
+target_include_directories(accounts_select_test PRIVATE ${SRC})
+target_link_libraries(accounts_select_test PRIVATE Qt6::Core Qt6::Test)
 
 add_executable(explorer_service_test
     explorer_service_test.cpp

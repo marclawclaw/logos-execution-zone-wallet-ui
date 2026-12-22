@@ -1,6 +1,7 @@
 // LezIntents end to end against a fake intents_module (fakes/logos_sdk.h): what the LEZ app's
 // backend answers to lez.choose_deposit_account and what it asks. An answer ends another app's
 // request, so it has to arrive, once, and the app's close has to wait for it.
+#include <QDateTime>
 #include <QtTest>
 
 #include "logos_sdk.h"
@@ -11,6 +12,19 @@ QJsonObject parse(const QString &s) { return QJsonDocument::fromJson(s.toUtf8())
 const QString kTaken = QStringLiteral("{\"ok\":true}");
 const QString kRefused = QStringLiteral("{\"ok\":false}");
 const QString kChoose = QStringLiteral("lez.choose_deposit_account");
+const QString kSelect = QStringLiteral("lez.accounts.select");
+const QString kHexB = QStringLiteral("01").repeated(32);
+const QString kBase58A = QStringLiteral("CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t");
+
+// A lez.accounts.select request, as zXMR sends it: the effect for one public account on `chain`.
+QString selectParams(const QString &chain = QStringLiteral("lez:local"), const QString &count = QStringLiteral("one"),
+                     const QJsonObject &extra = {}) {
+    QJsonObject o{{"purpose", "Choose the account the curator acts as in zXMR."},
+                  {"effect", QJsonObject{{"schema", "lez.accounts.v1"}, {"chain", chain},
+                                         {"kinds", QJsonArray{"public"}}, {"count", count}}}};
+    for (auto it = extra.begin(); it != extra.end(); ++it) o.insert(it.key(), it.value());
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
 const QString kHex = QStringLiteral("ab").repeated(32);
 
 QJsonObject target() {
@@ -28,6 +42,8 @@ class BackendTest : public QObject {
     LezIntents *in = nullptr;
     int closed = 0;
     QString request, requester;
+    QString selectRequest, selectRequester, selectPurpose, selectChain;
+    bool selectMany = false;
     QList<QStringList> asks;  // intent, outcome, dataJson
 
     FakeIntents &intents() { return m->intents; }
@@ -46,6 +62,12 @@ class BackendTest : public QObject {
         QCOMPARE(in->deliver(dispatch, kChoose, "{}", from), kTaken);
         QTRY_COMPARE_WITH_TIMEOUT(request, dispatch, 5000);
     }
+    // A lez.accounts.select request from `from`, waiting for the person.
+    void selecting(const QString &dispatch, const QString &params = selectParams(),
+                   const QString &from = QStringLiteral("zxmr_ui_backend")) {
+        QCOMPARE(in->deliver(dispatch, kSelect, params, from), kTaken);
+        QTRY_COMPARE_WITH_TIMEOUT(selectRequest, dispatch, 5000);
+    }
     QStringList lastAsk() const { return asks.isEmpty() ? QStringList() : asks.last(); }
 
 private slots:
@@ -55,7 +77,20 @@ private slots:
         closed = 0;
         request.clear();
         requester.clear();
+        selectRequest.clear();
+        selectRequester.clear();
+        selectPurpose.clear();
+        selectChain.clear();
+        selectMany = false;
         asks.clear();
+        connect(in, &LezIntents::selectRequestChanged, this,
+                [this](const QString &r, const QString &who, const QString &purpose, bool many, const QString &chain) {
+                    selectRequest = r;
+                    selectRequester = who;
+                    selectPurpose = purpose;
+                    selectMany = many;
+                    selectChain = chain;
+                });
         connect(in, &LezIntents::depositRequestChanged, this, [this](const QString &r, const QString &who) {
             request = r;
             requester = who;
@@ -176,6 +211,178 @@ private slots:
         QTest::qWait(2500);
         QCOMPARE(answers("d2"), 1);
         QCOMPARE(answers("d1"), 2);
+    }
+
+    // ---- lez.accounts.select ----
+
+    // It waits for the person, named by the asking app and with the requester's own words; nothing
+    // is answered until a pick, and the receipt names only the account picked.
+    void aSelectRequestWaitsAndAPickAnswersItWithTheReceipt() {
+        selecting("s1");
+        QCOMPARE(selectRequester, QStringLiteral("zxmr_ui"));
+        QCOMPARE(selectPurpose, QStringLiteral("Choose the account the curator acts as in zXMR."));
+        QCOMPARE(selectChain, QStringLiteral("lez:local"));
+        QVERIFY(!selectMany);
+        QCOMPARE(in->presentSelect("s1", "local"), QString());
+        QTest::qWait(50);
+        QVERIFY(intents().responds.isEmpty());
+        QCOMPARE(in->answerSelect("s1", {{kHex, "Savings"}}), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s1"), 1, 5000);
+        QVERIFY(answer("s1").ok);
+        const QJsonObject receipt = parse(answer("s1").dataJson);
+        QCOMPARE(receipt.value("state").toString(), QStringLiteral("done"));
+        QCOMPARE(receipt.value("accounts").toArray(),
+                 (QJsonArray{QJsonObject{{"ref", "lez:local:" + kBase58A}, {"kind", "public"}, {"label", "Savings"}}}));
+        QCOMPARE(receipt.value("effect").toString().size(), 64);
+        QCOMPARE(selectRequest, QString());
+        // Picked again, it answers nothing more.
+        QCOMPARE(in->answerSelect("s1", {{kHex, ""}}), QStringLiteral("replaced"));
+        QTest::qWait(100);
+        QCOMPARE(answers("s1"), 1);
+    }
+
+    // Both intents are taken, each held on its own: one never answers or replaces the other.
+    void aDepositRequestAndASelectRequestWaitSideBySide() {
+        waiting("d1");
+        selecting("s1");
+        QCOMPARE(request, QStringLiteral("d1"));
+        QCOMPARE(selectRequest, QStringLiteral("s1"));
+        QTest::qWait(100);
+        QVERIFY(intents().responds.isEmpty());
+        QCOMPARE(in->answerDeposit("s1", [] { return target(); }), QStringLiteral("replaced"));
+        QCOMPARE(in->answerSelect("d1", {{kHex, ""}}), QStringLiteral("replaced"));
+        in->declineSelect("s1");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s1"), 1, 5000);
+        QCOMPARE(answers("d1"), 0);
+        QCOMPARE(request, QStringLiteral("d1"));
+    }
+
+    // A request is checked before the person sees it: what doesn't parse is bad_request, and what
+    // this wallet doesn't offer is failed, both answered at once, with nothing shown.
+    void aBadRequestIsAnsweredAtOnceAndNeverShown() {
+        const QStringList bad{QStringLiteral("{}"), QStringLiteral("nope"),
+                              selectParams("eip155:1"),
+                              selectParams("lez:local", "two")};
+        int n = 0;
+        for (const QString &params : bad) {
+            const QString d = QStringLiteral("b%1").arg(++n);
+            QCOMPARE(in->deliver(d, kSelect, params, "zxmr_ui_backend"), kTaken);
+            QTRY_COMPARE_WITH_TIMEOUT(answers(d), 1, 5000);
+            QCOMPARE(answer(d).error, QStringLiteral("bad_request"));
+            QVERIFY(!answer(d).ok);
+        }
+        const QString privateOnly = QStringLiteral(
+            R"({"purpose":"x","effect":{"schema":"lez.accounts.v1","chain":"lez:local","kinds":["private"]}})");
+        QCOMPARE(in->deliver("p1", kSelect, privateOnly, "zxmr_ui_backend"), kTaken);
+        QTRY_COMPARE_WITH_TIMEOUT(answers("p1"), 1, 5000);
+        QCOMPARE(answer("p1").error, QStringLiteral("failed"));
+        // A request past its expiresAt: cancelled.
+        QCOMPARE(in->deliver("e1", kSelect, selectParams("lez:local", "one", {{"expiresAt", 1}}), "zxmr_ui_backend"), kTaken);
+        QTRY_COMPARE_WITH_TIMEOUT(answers("e1"), 1, 5000);
+        QCOMPARE(answer("e1").error, QStringLiteral("cancelled"));
+        QCOMPARE(selectRequest, QString());
+    }
+
+    // A request names a chain, and the wallet serves its own: another is refused failed before the
+    // dialog, whatever the wallet holds. zXMR's regtest is the local chain.
+    void aRequestForAnotherChainIsRefusedFailed() {
+        selecting("s1", selectParams("lez:testnet"));
+        QCOMPARE(in->presentSelect("s1", "local"), QStringLiteral("chain"));
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s1"), 1, 5000);
+        QCOMPARE(answer("s1").error, QStringLiteral("failed"));
+        QCOMPARE(selectRequest, QString());
+        // No wallet open: nothing is served.
+        selecting("s2");
+        QCOMPARE(in->presentSelect("s2", ""), QStringLiteral("chain"));
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s2"), 1, 5000);
+        QCOMPARE(answer("s2").error, QStringLiteral("failed"));
+        selecting("s3", selectParams("lez:regtest"));
+        QCOMPARE(in->presentSelect("s3", "local"), QString());
+        QCOMPARE(in->presentSelect("s3", "testnet"), QStringLiteral("chain"));
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s3"), 1, 5000);
+        // Not the one waiting: nothing to present.
+        QCOMPARE(in->presentSelect("s3", "local"), QStringLiteral("replaced"));
+    }
+
+    // The receipt's refs are on the chain as the requester wrote it.
+    void aRegtestRequestIsAnsweredOnRegtest() {
+        selecting("s1", selectParams("lez:regtest"));
+        QCOMPARE(in->answerSelect("s1", {{kHex, ""}}), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s1"), 1, 5000);
+        const QJsonObject account = parse(answer("s1").dataJson).value("accounts").toArray().at(0).toObject();
+        QCOMPARE(account.value("ref").toString(), "lez:regtest:" + kBase58A);
+        QVERIFY(!account.contains("label"));
+    }
+
+    // count: one takes exactly one account; many takes one or more. A pick that breaks it is not
+    // answered, and the request still waits.
+    void theCountDecidesWhatMayBePicked() {
+        selecting("s1");
+        QCOMPARE(in->answerSelect("s1", {}), QStringLiteral("invalid"));
+        QCOMPARE(in->answerSelect("s1", {{kHex, ""}, {kHexB, ""}}), QStringLiteral("invalid"));
+        QCOMPARE(in->answerSelect("s1", {{"nope", ""}}), QStringLiteral("invalid"));
+        QTest::qWait(100);
+        QCOMPARE(answers("s1"), 0);
+        QCOMPARE(selectRequest, QStringLiteral("s1"));
+
+        selecting("s2", selectParams("lez:local", "many"));
+        QVERIFY(selectMany);
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s1"), 1, 5000);
+        QCOMPARE(in->answerSelect("s2", {{kHex, "A"}, {kHexB, "B"}}), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s2"), 1, 5000);
+        QCOMPARE(parse(answer("s2").dataJson).value("accounts").toArray().size(), 2);
+    }
+
+    // A newer request takes the dialog; the older is answered cancelled, and a pick made for the
+    // older answers nothing: an account picked for one app never answers another.
+    void aNewerSelectRequestReplacesTheOlder() {
+        selecting("s1", selectParams(), "a_backend");
+        selecting("s2", selectParams(), "b_backend");
+        QCOMPARE(selectRequester, QStringLiteral("b"));
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s1"), 1, 5000);
+        QCOMPARE(answer("s1").error, QStringLiteral("cancelled"));
+        QCOMPARE(in->answerSelect("s1", {{kHex, ""}}), QStringLiteral("replaced"));
+        QTest::qWait(100);
+        QCOMPARE(answers("s1"), 1);
+        QCOMPARE(answers("s2"), 0);
+    }
+
+    // Closing the dialog answers cancelled; closing one it no longer shows answers nothing.
+    void closingTheSelectDialogAnswersCancelled() {
+        selecting("s1");
+        in->declineSelect("other");
+        QTest::qWait(50);
+        QCOMPARE(answers("s1"), 0);
+        in->declineSelect("s1");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s1"), 1, 5000);
+        QCOMPARE(answer("s1").error, QStringLiteral("cancelled"));
+        QVERIFY(!answer("s1").ok);
+        QCOMPARE(selectRequest, QString());
+    }
+
+    // The requester's expiresAt is its bound: once past, the request is answered cancelled, on its
+    // own and without a pick; one picked after it is cancelled too.
+    void aRequestIsAnsweredCancelledAtItsExpiry() {
+        const qint64 soon = QDateTime::currentSecsSinceEpoch() + 2;
+        selecting("s1", selectParams("lez:local", "one", {{"expiresAt", double(soon)}}));
+        QTRY_COMPARE_WITH_TIMEOUT(answers("s1"), 1, 6000);
+        QCOMPARE(answer("s1").error, QStringLiteral("cancelled"));
+        QCOMPARE(selectRequest, QString());
+        QCOMPARE(in->answerSelect("s1", {{kHex, ""}}), QStringLiteral("replaced"));
+        QCOMPARE(answers("s1"), 1);
+    }
+
+    // The app closing answers the request waiting cancelled, and the close waits for it.
+    void theCloseCancelsTheSelectRequest() {
+        selecting("s1");
+        intents().replies = {FakeIntents::Hold};
+        QCOMPARE(int(in->close()), int(LogosShutdown::Asynchronous));
+        QCOMPARE(answers("s1"), 1);
+        QCOMPARE(answer("s1").error, QStringLiteral("cancelled"));
+        QCOMPARE(selectRequest, QString());
+        QCOMPARE(in->answerSelect("s1", {{kHex, ""}}), QStringLiteral("replaced"));
+        intents().release();
+        QTRY_COMPARE_WITH_TIMEOUT(closed, 1, 5000);
     }
 
     // ---- the close ----

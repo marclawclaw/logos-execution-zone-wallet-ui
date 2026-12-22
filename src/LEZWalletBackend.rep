@@ -151,6 +151,28 @@ class LEZWalletBackend
     // The person closed the dialog: answered cancelled.
     SLOT(void declineDepositRequest(QString request))
 
+    // A lez.accounts.select request waiting for the person (LIP 601; one at a time): its id ("" when
+    // none waits), the asking app, its purpose (the requester's own words, to be shown as such), whether it
+    // takes many accounts (count: "many"; else exactly one) and the chain it names. The view shows it once
+    // the wallet is open, and a request that is malformed, expired or for what the wallet doesn't offer
+    // never reaches it: it was answered at once.
+    PROP(QString selectRequest READONLY)
+    PROP(QString selectRequester READONLY)
+    PROP(QString selectPurpose READONLY)
+    PROP(bool selectMany READONLY)
+    PROP(QString selectChain READONLY)
+    // The view is about to show `request`: "" to show it; "chain" when this wallet's network is not
+    // the chain the request names (it was answered failed); "replaced" when it isn't the one
+    // waiting any more (or its expiresAt passed: answered cancelled).
+    SLOT(QString presentSelectRequest(QString request))
+    // Answers it with the accounts picked, a JSON list of account ids (hex): "" when the receipt
+    // went out, "replaced" when `request` is not the one waiting any more, "expired" (answered
+    // cancelled), "unknown" when an id is not one of this wallet's public accounts and "invalid" when
+    // the picks break its count (both leave it waiting).
+    SLOT(QString answerSelectRequest(QString request, QString accountIdsJson))
+    // The person closed the dialog: answered cancelled.
+    SLOT(void declineSelectRequest(QString request))
+
     // Asks from the person's click: blockchain.bridge with this public account as the recipient
     // (L1 -> LEZ; `label`, the account's name, is shown there instead of its id),
     // blockchain.receive_address for a Logos Blockchain public key (LEZ -> L1), and

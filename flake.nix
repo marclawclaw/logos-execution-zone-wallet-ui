@@ -87,7 +87,13 @@
             jq -e --arg i "$intent" '.uses | any(.intent == $i)' "$meta" > /dev/null \
               || { echo "FAIL: the backend's metadata.json does not ask for $intent"; exit 1; }
           done
-          echo "PASS: the backend's metadata.json provides lez.choose_deposit_account and asks for what the app asks"
+          # lez.accounts.select, which a requester checks the shape of before it asks: params it needs, the receipt it gets.
+          jq -e '.provides | any(.intent == "lez.accounts.select"
+                   and (.params | any(.name == "purpose" and .required))
+                   and (.params | any(.name == "effect" and .required))
+                   and (.result | any(.name == "accounts" and .required)))' "$meta" > /dev/null \
+            || { echo "FAIL: the backend's metadata.json does not provide lez.accounts.select with its params and result"; exit 1; }
+          echo "PASS: the backend's metadata.json provides lez.choose_deposit_account and lez.accounts.select, and asks for what the app asks"
           touch $out
         '';
 
@@ -115,7 +121,7 @@
           cmakeDir = "../tests/backend";
           cmakeFlags = [ "-DLOGOS_SDK_INCLUDE=${logos-module-builder.inputs.logos-cpp-sdk}/cpp" ];
           doCheck = true;
-          checkPhase = "QT_QPA_PLATFORM=offscreen ./backend_test && QT_QPA_PLATFORM=offscreen ./explorer_service_test";
+          checkPhase = "QT_QPA_PLATFORM=offscreen ./backend_test && QT_QPA_PLATFORM=offscreen ./accounts_select_test && QT_QPA_PLATFORM=offscreen ./explorer_service_test";
           installPhase = "touch $out";
         };
     in

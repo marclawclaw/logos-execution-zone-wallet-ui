@@ -23,6 +23,7 @@
 #include "logos_api_client.h"
 #include "logos_sdk.h"
 
+#include "accounts_select.h"
 #include "deposit_target.h"
 #include "sync_chunks.h"
 
@@ -195,6 +196,11 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     setSyncProblem(SYNC_OK);
     setDepositRequest(QString());
     setDepositRequester(QString());
+    setSelectRequest(QString());
+    setSelectRequester(QString());
+    setSelectPurpose(QString());
+    setSelectMany(false);
+    setSelectChain(QString());
 
     // Load persisted config/storage paths.
     QSettings s(SETTINGS_ORG, SETTINGS_APP);
@@ -224,6 +230,15 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
             [this](const QString& request, const QString& requester) {
                 setDepositRequester(requester);
                 setDepositRequest(request);
+            });
+    connect(m_intents, &LezIntents::selectRequestChanged, this,
+            [this](const QString& request, const QString& requester, const QString& purpose, bool many,
+                   const QString& chain) {
+                setSelectRequester(requester);
+                setSelectPurpose(purpose);
+                setSelectMany(many);
+                setSelectChain(chain);
+                setSelectRequest(request);
             });
     setAskOutcomes(m_intents->outcomes());
     connect(m_intents, &LezIntents::asked, this, [this] { setAskOutcomes(m_intents->outcomes()); });
@@ -1145,6 +1160,36 @@ QString LEZWalletBackend::answerDepositRequest(QString request, QString accountI
 void LEZWalletBackend::declineDepositRequest(QString request)
 {
     m_intents->declineDeposit(request);
+}
+
+// lez.accounts.select names a chain, and the wallet serves the one it is on: a request for another
+// is answered failed without showing anything (LIP 601).
+QString LEZWalletBackend::presentSelectRequest(QString request)
+{
+    return m_intents->presentSelect(request, networkKey());
+}
+
+// Only accounts the person picked, and only this wallet's public ones; their names are the labels
+// the wallet shows. What the requester learns is in the receipt (src/accounts_select.h).
+QString LEZWalletBackend::answerSelectRequest(QString request, QString accountIdsJson)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(accountIdsJson.toUtf8());
+    if (!doc.isArray())
+        return QStringLiteral("invalid");
+    QVector<accounts_select::Account> picked;
+    for (const QJsonValue& v : doc.array()) {
+        const QString id = v.toString().trimmed().toLower();
+        QString name;
+        if (!deposit_target::isHex32(id.toStdString()) || !m_accountModel->publicAccountName(id, &name))
+            return QStringLiteral("unknown");
+        picked.append({id, name});
+    }
+    return m_intents->answerSelect(request, picked);
+}
+
+void LEZWalletBackend::declineSelectRequest(QString request)
+{
+    m_intents->declineSelect(request);
 }
 
 void LEZWalletBackend::askBridge(QString accountIdHex, QString label)

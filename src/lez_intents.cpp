@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include <QDateTime>
 #include <QDebug>
 #include <QJsonDocument>
 #include <QUuid>
@@ -15,6 +16,7 @@ namespace {
 const QString kIntentsModule = QStringLiteral("intents_module");
 // Provided (metadata.json `provides`).
 const QString kChooseDepositIntent = QStringLiteral("lez.choose_deposit_account");
+const QString kSelectIntent = QStringLiteral("lez.accounts.select");
 // Asked (metadata.json `uses`).
 const QString kBridgeIntent = QStringLiteral("blockchain.bridge");
 const QString kReceiveAddressIntent = QStringLiteral("blockchain.receive_address");
@@ -58,6 +60,23 @@ LezIntents::LezIntents(QObject* parent) : QObject(parent) {
         if (dropped)
             release();
     });
+    // The same for lez.accounts.select, which also ends at the request's own expiresAt.
+    m_selectExpiry.setSingleShot(true);
+    m_selectExpiry.setTimerType(Qt::PreciseTimer);
+    connect(&m_selectExpiry, &QTimer::timeout, this, [this] {
+        if (accounts_select::expired(m_selectShown, QDateTime::currentSecsSinceEpoch())) {
+            // Its requester's own bound: no action after it, and cancelled.
+            const std::string request = m_selects.shown();
+            answerSelects(m_selects.refuse(request, "cancelled", "expiresAt has passed"));
+            return;
+        }
+        const bool dropped = m_selects.expire(now());
+        if (dropped)
+            qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "dropped: intents_module gave up on it";
+        showSelectRequest();
+        if (dropped)
+            release();
+    });
     m_reread.setInterval(kAskRereadMs);
     connect(&m_reread, &QTimer::timeout, this, [this] { rereadAsks(); });
 }
@@ -76,11 +95,11 @@ void LezIntents::attach(LogosModules* modules) {
         });
 }
 
-// ---- lez.choose_deposit_account ----------------------------------------------------------------
+// ---- lez.choose_deposit_account, lez.accounts.select ----------------------------------------------
 
-QString LezIntents::deliver(const QString& dispatch, const QString& intent, const QString& /*paramsJson*/,
+QString LezIntents::deliver(const QString& dispatch, const QString& intent, const QString& paramsJson,
                             const QString& requester) {
-    if (intent != kChooseDepositIntent || !m_modules)
+    if ((intent != kChooseDepositIntent && intent != kSelectIntent) || !m_modules)
         return QStringLiteral("{\"ok\":false}");
     // The close is done: the host may tear the backend down before an answer goes out, so it is
     // refused instead of taken.
@@ -101,14 +120,18 @@ QString LezIntents::deliver(const QString& dispatch, const QString& intent, cons
     m_arriving.insert(dispatch);
     const QString app = appOf(requester);
     const std::uint64_t epoch = m_epoch;
-    QTimer::singleShot(0, this, [this, dispatch, app, epoch] {
+    QTimer::singleShot(0, this, [this, dispatch, intent, paramsJson, app, epoch] {
         if (!m_arriving.remove(dispatch))
             return;
         // intents_module went away since: nobody waits for the answer.
         if (epoch != m_epoch) {
-            qInfo().noquote() << "lez_wallet_ui:" << kChooseDepositIntent << "for" << app
+            qInfo().noquote() << "lez_wallet_ui:" << intent << "for" << app
                               << "dropped: intents_module went away";
             release();
+            return;
+        }
+        if (intent == kSelectIntent) {
+            takeSelect(dispatch, paramsJson, app);
             return;
         }
         qInfo().noquote() << "lez_wallet_ui:" << kChooseDepositIntent << "for" << app << "waits for the person";
@@ -141,6 +164,87 @@ void LezIntents::declineDeposit(const QString& request) {
 
 void LezIntents::refuseDeposit(const QString& request, const QString& error, const QString& why) {
     answerDeposits(m_deposits.refuse(request.toStdString(), error.toStdString(), why.toStdString()));
+}
+
+// The request is checked first: a bad one is answered at once, as the person has nothing to decide.
+void LezIntents::takeSelect(const QString& dispatch, const QString& paramsJson, const QString& app) {
+    const accounts_select::Parsed parsed = accounts_select::parse(paramsJson, QDateTime::currentSecsSinceEpoch());
+    if (!parsed.error.isEmpty()) {
+        qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "for" << app << "answered" << parsed.error
+                          << "(" + parsed.why + ")";
+        respond(dispatch, false, {}, parsed.error);
+        return;
+    }
+    qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "for" << app << "waits for the person";
+    const DepositRequests::Answers replaced = m_selects.take(dispatch.toStdString(), app.toStdString(), now());
+    m_selectShown = parsed.request;
+    answerSelects(replaced);
+}
+
+QString LezIntents::presentSelect(const QString& request, const QString& networkKey) {
+    if (m_unloading || request.isEmpty() || request.toStdString() != m_selects.shown())
+        return QStringLiteral("replaced");
+    if (accounts_select::expired(m_selectShown, QDateTime::currentSecsSinceEpoch())) {
+        answerSelects(m_selects.refuse(request.toStdString(), "cancelled", "expiresAt has passed"));
+        return QStringLiteral("replaced");
+    }
+    if (!accounts_select::servesChain(m_selectShown.chain, networkKey)) {
+        answerSelects(m_selects.refuse(request.toStdString(), "failed",
+                                       "this wallet's network is not the chain the request names"));
+        return QStringLiteral("chain");
+    }
+    return QString();
+}
+
+QString LezIntents::answerSelect(const QString& request, const QVector<accounts_select::Account>& picked) {
+    if (m_unloading || request.isEmpty() || request.toStdString() != m_selects.shown())
+        return QStringLiteral("replaced");
+    if (accounts_select::expired(m_selectShown, QDateTime::currentSecsSinceEpoch())) {
+        answerSelects(m_selects.refuse(request.toStdString(), "cancelled", "expiresAt has passed"));
+        return QStringLiteral("expired");
+    }
+    QString why;
+    const QJsonObject receipt = accounts_select::receipt(m_selectShown, picked, &why);
+    if (receipt.isEmpty()) {
+        qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "not answered:" << why;
+        return QStringLiteral("invalid");
+    }
+    m_selects.answer(request.toStdString());
+    qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "answered with" << picked.size() << "account(s) the person picked";
+    respond(request, true, receipt, {});
+    showSelectRequest();
+    return QString();
+}
+
+void LezIntents::declineSelect(const QString& request) {
+    answerSelects(m_selects.decline(request.toStdString()));
+}
+
+void LezIntents::answerSelects(const DepositRequests::Answers& answers) {
+    for (const auto& a : answers) {
+        qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "answered"
+                          << QString::fromStdString(a.error) << "(" + QString::fromStdString(a.why) + ")";
+        respond(QString::fromStdString(a.dispatch), false, {}, QString::fromStdString(a.error));
+    }
+    showSelectRequest();
+}
+
+void LezIntents::showSelectRequest() {
+    if (m_selects.shown().empty())
+        m_selectShown = {};
+    emit selectRequestChanged(QString::fromStdString(m_selects.shown()), QString::fromStdString(m_selects.requester()),
+                              m_selectShown.purpose, m_selectShown.many, m_selectShown.chain);
+    qint64 due = m_selects.deadline();
+    if (due != 0 && m_selectShown.expiresAt > 0) {
+        // The wall clock's expiresAt, on the clock that only goes forward.
+        const qint64 left = m_selectShown.expiresAt * 1000 - QDateTime::currentMSecsSinceEpoch();
+        due = qMin(due, now() + qMax<qint64>(0, left));
+    }
+    if (due == 0 || m_unloading) {
+        m_selectExpiry.stop();
+        return;
+    }
+    m_selectExpiry.start(int(qMax<qint64>(0, due - now())));
 }
 
 // Sends each answer, then shows what waits, and when intents_module gives up on it.
@@ -254,8 +358,9 @@ void LezIntents::restarted(bool gone) {
         return;
     qInfo() << "lez_wallet_ui: intents_module went away; its requests are gone";
     // Delivered: no asker is left to answer, so the request waiting comes down unanswered.
-    const std::size_t dropped = m_deposits.forget();
+    const std::size_t dropped = m_deposits.forget() + m_selects.forget();
     showDepositRequest();
+    showSelectRequest();
     for (std::size_t i = 0; i < dropped; ++i)
         release();
     // Taken and not handled yet: those from before the loss are dropped on their turn (m_epoch).
@@ -283,6 +388,7 @@ LogosShutdown LezIntents::close() {
     hold();
     m_inClose = true;
     m_expiry.stop();
+    m_selectExpiry.stop();
     m_reread.stop();
     // Taken, not handled yet: nothing here will handle them now.
     for (const QString& dispatch : std::exchange(m_arriving, QSet<QString>()))
@@ -294,6 +400,9 @@ LogosShutdown LezIntents::close() {
     for (const DepositRequests::Answer& a : m_deposits.closeAll("the app closed"))
         respond(QString::fromStdString(a.dispatch), false, {}, QStringLiteral("cancelled"));
     showDepositRequest();
+    for (const DepositRequests::Answer& a : m_selects.closeAll("the app closed"))
+        respond(QString::fromStdString(a.dispatch), false, {}, QStringLiteral("cancelled"));
+    showSelectRequest();
     for (auto it = m_asks.begin(); it != m_asks.end(); ++it) {
         // A reply still to come, replaced or not, is waited for and withdraws what intents_module
         // took (requested()); an open request is withdrawn now.

@@ -1,7 +1,9 @@
 // The LEZ app's intents through intents_module, from its backend (lez_wallet_ui_backend). The
 // fixture app lez_intent_probe (tests/fixtures/intent-probe) asks for lez.choose_deposit_account;
 // the chooser offers the LEZ app, it is picked, the person picks an account in the app's dialog,
-// and the probe reads the answer; without a deposit channel it is refused. The other way round,
+// and the probe reads the answer; without a deposit channel it is refused. The same for
+// lez.accounts.select (LIP 601): nothing is chosen to start with, the receipt names only the account
+// picked, and a request for another network, or one that is malformed, is refused. The other way round,
 // the LEZ app's backend asks for blockchain.receive_address and blockchain.bridge, the probe
 // answers them, and the view shows the outcome; basecamp.apps.launch goes to Basecamp itself. ui-tests open the probe beside this
 // app with --intents-attention immediate (see flake.nix), so a request opens without a click.
@@ -361,6 +363,87 @@ test("intents: blockchain.bridge carries this wallet's public account, its name,
     const note = await wallet(app, "bridgeIn.note");
     if (!/Opened in the Blockchain app/.test(note)) throw new Error(note);
   }, { timeout: 20000, interval: 250, description: "the opened note" });
+});
+
+// ---- lez.accounts.select ----
+
+const selectParams = (chain, effect = {}) => JSON.stringify({
+  purpose: "Choose the account the curator acts as.",
+  effect: { schema: "lez.accounts.v1", chain, kinds: ["public"], count: "one", ...effect },
+});
+
+// The Choose an account dialog, up for a request the probe asked.
+async function selectDialogUp(app) {
+  await app.waitFor(async () => {
+    const s = JSON.parse(await wallet(app, `JSON.stringify({ shown: selectPrompt.shown, opened: selectAccountDialog.opened })`));
+    if (!s.opened || !s.shown) throw new Error(`${JSON.stringify(s)}; the probe: ${await probe(app, "backend.outcome")}`);
+  }, { timeout: 20000, interval: 250, description: "the Choose an account dialog" });
+}
+async function askSelect(app, params) {
+  await probe(app, `backend.ask("lez.accounts.select", ${JSON.stringify(params)})`);
+  await choose(app, "lez.accounts.select", APP);
+}
+
+test("intents: lez.accounts.select, nothing is chosen to start with, the receipt names only the account picked", async (app) => {
+  await askSelect(app, selectParams("lez:local"));
+  await selectDialogUp(app);
+  expectEqual(await wallet(app, "selectAccountDialog.title"), `Choose an account for ${PROBE}`, "the title");
+  expectEqual(await named(app, "selectAccountPurpose", "text"), `${PROBE} says: Choose the account the curator acts as.`, "the requester's words");
+  expectEqual(await wallet(app, "selectAccountDialog.chosen.length"), 0, "accounts chosen before a pick");
+  expectEqual(await named(app, "selectAccountConfirm", "enabled"), false, "Choose before a pick");
+  const account = await named(app, "selectAccountRow0", "accountId");
+  if (!/^[0-9a-f]{64}$/.test(account)) throw new Error(`the first row's account: ${account}`);
+  await named(app, "selectAccountRow0", "clicked()");
+  expectEqual(await named(app, "selectAccountConfirm", "enabled"), true, "Choose after a pick");
+  await named(app, "selectAccountConfirm", "clicked()");
+  const { outcome, data } = await probeAnswer(app);
+  expectEqual(outcome, "ok", "the probe's outcome");
+  expectEqual(data.state, "done", "the receipt's state");
+  expectEqual(data.accounts.length, 1, "the accounts in the receipt");
+  expectEqual(data.accounts[0].ref, `lez:local:${base58(account)}`, "the account's ref");
+  expectEqual(data.accounts[0].kind, "public", "its kind");
+  if (!/^[0-9a-f]{64}$/.test(data.effect)) throw new Error(`the effect digest: ${data.effect}`);
+  expectEqual(JSON.stringify(data.disclosed), "[]", "disclosed");
+  await app.waitFor(async () => {
+    if (await wallet(app, "selectAccountDialog.opened || selectPrompt.shown.length > 0") !== false)
+      throw new Error("still on screen");
+  }, { timeout: 10000, interval: 250, description: "the dialog to close" });
+});
+
+// zXMR names its chain by its own network, and its regtest is a local chain.
+test("intents: lez.accounts.select for lez:regtest is answered on that chain", async (app) => {
+  await askSelect(app, selectParams("lez:regtest"));
+  await selectDialogUp(app);
+  const account = await named(app, "selectAccountRow0", "accountId");
+  await named(app, "selectAccountRow0", "clicked()");
+  await named(app, "selectAccountConfirm", "clicked()");
+  const { outcome, data } = await probeAnswer(app);
+  expectEqual(outcome, "ok", "the probe's outcome");
+  expectEqual(data.accounts[0].ref, `lez:regtest:${base58(account)}`, "the account's ref");
+});
+
+test("intents: lez.accounts.select, closing the dialog answers cancelled", async (app) => {
+  await askSelect(app, selectParams("lez:local"));
+  await selectDialogUp(app);
+  await named(app, "selectAccountCancel", "clicked()");
+  expectEqual((await probeAnswer(app)).outcome, "error: cancelled", "the probe's outcome");
+  expectEqual(await wallet(app, "root.backend.selectRequest"), "", "nothing left waiting");
+});
+
+test("intents: lez.accounts.select for another network is refused, and a notice says so", async (app) => {
+  await askSelect(app, selectParams("lez:testnet"));
+  expectEqual((await probeAnswer(app)).outcome, "error: failed", "the probe's outcome");
+  expectEqual(await wallet(app, "selectAccountDialog.opened"), false, "the dialog");
+  expectEqual(await wallet(app, "root.backend.selectRequest"), "", "nothing left waiting");
+  const notice = await wallet(app, "d.noticeMessage");
+  if (!new RegExp(`${PROBE} asked for an account on another network than Local`).test(notice))
+    throw new Error(`no refusal shown: ${notice}`);
+});
+
+test("intents: lez.accounts.select for something else is a bad request, and never shown", async (app) => {
+  await askSelect(app, selectParams("lez:local", { schema: "lez.address.v1" }));
+  expectEqual((await probeAnswer(app)).outcome, "error: bad_request", "the probe's outcome");
+  expectEqual(await wallet(app, "selectAccountDialog.opened"), false, "the dialog");
 });
 
 run();

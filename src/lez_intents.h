@@ -12,15 +12,17 @@
 #include <QString>
 #include <QTimer>
 #include <QVariantMap>
+#include <QVector>
 
 #include "logos_module_context.h"
+#include "accounts_select.h"
 #include "deposit_requests.h"
 #include "intent_replies.h"
 
 struct LogosModules;
 
 // The LEZ app's intents, through intents_module: what its backend answers
-// (lez.choose_deposit_account) and asks (blockchain.bridge, blockchain.receive_address,
+// (lez.choose_deposit_account, lez.accounts.select) and asks (blockchain.bridge, blockchain.receive_address,
 // basecamp.apps.launch). The backend owns one, forwards its slots and deliveries here, and shows
 // what it reports; the view shows it. It reaches intents_module only, so tests/backend drives it
 // against a fake of that alone.
@@ -32,9 +34,9 @@ public:
     // intents_module, once the backend's context is ready.
     void attach(LogosModules* modules);
 
-    // lez.choose_deposit_account, from intents_module (the generated glue takes it from
-    // intents_module only). It waits for the person; a newer one replaces it, answered
-    // cancelled. One taken while the app closes is answered cancelled, and the close waits for
+    // lez.choose_deposit_account and lez.accounts.select, from intents_module (the generated glue
+    // takes it from intents_module only). Each waits for the person, one at a time per intent: a
+    // newer one of the same intent replaces it, answered cancelled. One taken while the app closes is answered cancelled, and the close waits for
     // each answer; once the close is done, one is refused.
     QString deliver(const QString& dispatch, const QString& intent, const QString& paramsJson,
                     const QString& requester);
@@ -46,6 +48,19 @@ public:
     void declineDeposit(const QString& request);
     // `request` is answered `error` (`why` for the log), if it is the one waiting.
     void refuseDeposit(const QString& request, const QString& error, const QString& why);
+
+    // lez.accounts.select (LIP 601; src/accounts_select.h). The request is checked when it is
+    // delivered, so one that is malformed, expired, or asks for what this wallet doesn't offer is
+    // answered at once (bad_request, cancelled, failed), without showing anything.
+    // The view is about to show `request` with the wallet on `networkKey`: "" to show it,
+    // "replaced" when it isn't the one waiting (or is past its expiresAt, answered cancelled),
+    // "chain" when the wallet's network isn't the chain it names (answered failed, nothing shown).
+    QString presentSelect(const QString& request, const QString& networkKey);
+    // The person picked `picked` for `request`: "" when the receipt went out, "replaced" when it
+    // isn't the one waiting, "expired" when its expiresAt passed (answered cancelled), "invalid"
+    // when the picks break its count (it still waits).
+    QString answerSelect(const QString& request, const QVector<accounts_select::Account>& picked);
+    void declineSelect(const QString& request);
 
     // Asks from the person's click. A newer ask of the same intent withdraws the older one. An
     // empty bridge target is "no_target" at once.
@@ -68,6 +83,10 @@ public:
 signals:
     // The deposit request waiting for the person, "" when none, and the asking app.
     void depositRequestChanged(const QString& request, const QString& requester);
+    // The lez.accounts.select request waiting for the person, "" when none: the asking app, its
+    // purpose (the requester's words), whether it takes many accounts, and the chain it names.
+    void selectRequestChanged(const QString& request, const QString& requester, const QString& purpose,
+                              bool many, const QString& chain);
     // An ask ended; outcomes() has it.
     void asked(const QString& intent, const QString& outcome, const QString& dataJson);
     // The close is done.
@@ -76,6 +95,9 @@ signals:
 private:
     void showDepositRequest();
     void answerDeposits(const DepositRequests::Answers& answers);
+    void showSelectRequest();
+    void answerSelects(const DepositRequests::Answers& answers);
+    void takeSelect(const QString& dispatch, const QString& paramsJson, const QString& app);
     qint64 now();
     // Ends a delivery: its answer is settled once intents_module replied, or its last try failed.
     void respond(const QString& dispatch, bool ok, const QJsonObject& data, const QString& error);
@@ -110,6 +132,11 @@ private:
     // The request waiting for the person; m_expiry drops it at intents_module's deadline.
     DepositRequests m_deposits;
     QTimer m_expiry;
+    // The same for lez.accounts.select: its tracker, the request waiting as it was checked, and
+    // the timer for the sooner of intents_module's deadline and the request's expiresAt.
+    DepositRequests m_selects;
+    accounts_select::Request m_selectShown;
+    QTimer m_selectExpiry;
     QElapsedTimer m_clock;
     // Deliveries taken and not handled yet: they are handled on the next turn of the event loop,
     // unless intents_module went away since they were taken (m_epoch moved).

@@ -124,6 +124,30 @@ the older is answered `cancelled`. A requester gets back:
 - `cancelled` when the person closes the dialog, a newer request replaces it, or the app
   closes. A request intents_module gives up on (after 10 minutes) is dropped unanswered.
 
+**Provides `lez.accounts.select`** ([LIP 601](https://github.com/logos-co/logos-lips/pull/601),
+LEZ-WALLET-INTENTS on ACTION-INTENTS). Another app asks the person to choose which of their
+accounts it may name: `{purpose, effect: {schema: "lez.accounts.v1", chain: "lez:<network>",
+kinds?, count?, id?}}`. It waits like the deposit request, and the person sees *Choose an
+account for <app>* with the app's `purpose` (shown as its words), the wallet's public accounts
+(name and short address) and nothing chosen; *Choose* is off until one is (`count: "many"`:
+at least one). The receipt is `{state: "done", effect (the effect's digest), accounts: [{ref,
+kind: "public", label?}], disclosed: [], refs}`: only what was picked, `ref` the account as
+`<chain>:<base58 id>` on the chain as the request wrote it, `label` the account's name here.
+Never how many accounts there are.
+
+- `bad_request` for what doesn't parse (no `purpose` of up to 256 characters, another
+  `schema`, a chain that isn't `lez:<reference>`, an `expect.effect` that isn't the digest);
+  `failed` for what this wallet doesn't offer (`kinds` with no `public`, `legs`) and for a
+  chain that isn't the wallet's network; `cancelled` when the person closes the dialog, a newer
+  request replaces it, `expiresAt` passes, or the app closes. None of these shows a dialog,
+  except the person's own cancel;
+- the chain is `lez:` and the wallet's network: `testnet`, `devnet`, `local` or `custom`. zXMR
+  names its chain by its own network, so `lez:regtest` is also `local`'s. Only a wallet that is
+  open can answer, so a request waits for an unlock;
+- only public accounts are offered: a private account's handle is derived from the wallet's
+  seed, which this app doesn't hold. `kinds: ["private"]` alone is `failed`; with `"public"`
+  too, the public ones are offered.
+
 **Asks**, each from the person's click:
 
 - `blockchain.bridge` (Bridge → L1 → LEZ): the same object as above, as params, with the

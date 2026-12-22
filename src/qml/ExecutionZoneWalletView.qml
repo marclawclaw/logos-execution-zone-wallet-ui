@@ -136,7 +136,7 @@ Rectangle {
         // The app itself is on screen: the wallet is open and its recovery phrase, if it was
         // just made, has been acknowledged. Until then the way in stays full screen.
         readonly property bool appShown: currentComponent === mainView
-        onAppShownChanged: depositPrompt.sync()
+        onAppShownChanged: { depositPrompt.sync(); selectPrompt.sync() }
 
         function updateStack(walletOpen) {
             const target = !isStartupResolved ? loadingView
@@ -170,6 +170,7 @@ Rectangle {
     // the view is connected: show what the backend holds once it is ready.
     onReadyChanged: {
         depositPrompt.sync()
+        selectPrompt.sync()
         if (!ready) return
         asks.attach(root.backend.askOutcomes)
         d.updateStack(d.isWalletOpen)
@@ -486,7 +487,8 @@ Rectangle {
                 return
             }
             // Closing: shown once it has closed (onClosed), after its decline went out.
-            if (receiveDepositDialog.visible || !root.ready || !d.appShown || presenting === request)
+            if (receiveDepositDialog.visible || selectAccountDialog.visible || !root.ready || !d.appShown
+                    || presenting === request)
                 return
             // The network has no deposit channel: the backend refuses rather than answer without
             // one, and this says where to set it.
@@ -503,7 +505,7 @@ Rectangle {
                                          .arg(root.networkNameOf(root.networkKey) || qsTr("this network")))
                         return
                     }
-                    if (why !== "" || req !== request || receiveDepositDialog.visible)
+                    if (why !== "" || req !== request || receiveDepositDialog.visible || selectAccountDialog.visible)
                         return
                     shown = req
                     receiveDepositDialog.requesterName = asker
@@ -537,10 +539,103 @@ Rectangle {
         }
     }
 
+    // Another app asks the person to choose which of their accounts it may name
+    // (lez.accounts.select, LIP 601). As above: the backend holds the request (selectRequest, one at
+    // a time) and answers it; the person picks here, from the public accounts, none chosen to start
+    // with, and the answer names only what was picked. A request that arrives before the app is
+    // shown waits until it is, so a locked wallet is unlocked first; on a network other than the
+    // chain the request names the backend refuses it, and a notice says so.
+    QtObject {
+        id: selectPrompt
+
+        objectName: "selectPrompt"
+
+        readonly property string request: root.backend ? root.backend.selectRequest : ""
+        readonly property string requester: root.backend ? root.backend.selectRequester : ""
+        readonly property string purpose: root.backend ? root.backend.selectPurpose : ""
+        readonly property bool many: root.backend ? root.backend.selectMany : false
+        // The request the dialog answers.
+        property string shown: ""
+        // The request the backend is asked about before the dialog opens for it.
+        property string presenting: ""
+
+        onRequestChanged: sync()
+
+        function sync() {
+            const showing = selectAccountDialog.visible && !selectAccountDialog.closing
+            if (request.length === 0) {
+                // Answered, replaced and gone, expired, given up on by intents_module, or the app closes.
+                if (showing)
+                    selectAccountDialog.finish()     // closes without declining
+                shown = ""
+                return
+            }
+            if (showing) {
+                // A newer request took the dialog: it names that app now, and answers it.
+                if (shown !== request) {
+                    shown = request
+                    selectAccountDialog.retarget(requester, purpose, root.networkNameOf(root.networkKey), many)
+                }
+                return
+            }
+            // Closing: shown once it has closed (onClosed), after its decline went out.
+            if (selectAccountDialog.visible || receiveDepositDialog.visible || !root.ready || !d.appShown
+                    || presenting === request)
+                return
+            const req = request
+            const asker = requester
+            const words = purpose
+            const takesMany = many
+            presenting = req
+            logos.watch(root.backend.presentSelectRequest(req),
+                function (why) {
+                    if (presenting === req) presenting = ""
+                    if (why === "chain") {
+                        d.showNotice(LogosNotice.Warning,
+                                     qsTr("%1 asked for an account on another network than %2, so it was refused.")
+                                         .arg(asker.length > 0 ? asker : qsTr("An app"))
+                                         .arg(root.networkNameOf(root.networkKey) || qsTr("this one")))
+                        return
+                    }
+                    if (why !== "" || req !== request || selectAccountDialog.visible || receiveDepositDialog.visible)
+                        return
+                    shown = req
+                    selectAccountDialog.requesterName = asker
+                    selectAccountDialog.purpose = words
+                    selectAccountDialog.networkName = root.networkNameOf(root.networkKey)
+                    selectAccountDialog.many = takesMany
+                    selectAccountDialog.open()
+                },
+                function (err) {
+                    if (presenting === req) presenting = ""
+                    console.warn("presentSelectRequest failed:", err)
+                })
+        }
+
+        function answer(accountIdsJson) {
+            const req = shown
+            logos.watch(root.backend.answerSelectRequest(req, accountIdsJson),
+                function (why) {
+                    if (req !== shown) return
+                    if (why === "")
+                        selectAccountDialog.finish()
+                    else if (why === "unknown" || why === "invalid")
+                        selectAccountDialog.fail(qsTr("That choice isn't possible. Choose again."))
+                    // "replaced" and "expired": the request is gone, and sync() closes or retargets the dialog.
+                },
+                function (err) { if (req === shown) selectAccountDialog.fail(qsTr("Error: %1").arg(err)) })
+        }
+
+        function decline() {
+            if (shown.length > 0 && root.backend)
+                root.backend.declineSelectRequest(shown)
+        }
+    }
+
     // A request waiting for the wallet to open is shown once it is.
     Connections {
         target: d
-        function onIsWalletOpenChanged() { depositPrompt.sync() }
+        function onIsWalletOpenChanged() { depositPrompt.sync(); selectPrompt.sync() }
     }
 
     ReceiveDepositDialog {
@@ -549,7 +644,16 @@ Rectangle {
         onAccountChosen: (accountIdHex) => depositPrompt.answer(accountIdHex)
         onDeclined: depositPrompt.decline()
         // A request that came while it closed.
-        onClosed: depositPrompt.sync()
+        onClosed: { depositPrompt.sync(); selectPrompt.sync() }
+    }
+
+    SelectAccountDialog {
+        id: selectAccountDialog
+        publicAccountModel: root.publicAccountModel
+        onAccountsChosen: (accountIdsJson) => selectPrompt.answer(accountIdsJson)
+        onDeclined: selectPrompt.decline()
+        // A request that came while it closed.
+        onClosed: { depositPrompt.sync(); selectPrompt.sync() }
     }
 
     SetLabelDialog {
