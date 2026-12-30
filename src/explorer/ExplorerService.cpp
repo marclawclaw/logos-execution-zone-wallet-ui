@@ -1420,9 +1420,9 @@ void ExplorerService::migrateLegacyConfig() {
     // Copied, not moved: an older version still reads the old one.
     QDir().mkpath(QFileInfo(path).absolutePath());
     if (QFile::copy(legacy, path)) {
-        qInfo().noquote() << "lez_wallet_ui: the Explorer's saved config was copied from" << legacy;
+        qInfo().noquote() << "phi_lez_wallet_ui: the Explorer's saved config was copied from" << legacy;
     } else {
-        qWarning().noquote() << "lez_wallet_ui: could not copy the Explorer's saved config from" << legacy;
+        qWarning().noquote() << "phi_lez_wallet_ui: could not copy the Explorer's saved config from" << legacy;
     }
 }
 

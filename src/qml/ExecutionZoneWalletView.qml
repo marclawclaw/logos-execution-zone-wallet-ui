@@ -16,16 +16,16 @@ Rectangle {
     id: root
     objectName: "lezWalletRoot"
 
-    readonly property var backend: logos.module("lez_wallet_ui")
-    readonly property var accountModel: logos.model("lez_wallet_ui", "accountModel")
-    readonly property var publicAccountModel: logos.model("lez_wallet_ui", "filteredAccountModel")
-    readonly property var privateAccountModel: logos.model("lez_wallet_ui", "privateAccountModel")
+    readonly property var backend: logos.module("phi_lez_wallet_ui")
+    readonly property var accountModel: logos.model("phi_lez_wallet_ui", "accountModel")
+    readonly property var publicAccountModel: logos.model("phi_lez_wallet_ui", "filteredAccountModel")
+    readonly property var privateAccountModel: logos.model("phi_lez_wallet_ui", "privateAccountModel")
     property bool ready: false
 
     Connections {
         target: logos
         function onViewModuleReadyChanged(moduleName, isReady) {
-            if (moduleName === "lez_wallet_ui")
+            if (moduleName === "phi_lez_wallet_ui")
                 root.ready = isReady && root.backend !== null
         }
     }
@@ -179,7 +179,7 @@ Rectangle {
 
     Component.onCompleted: {
         root.ready = root.backend !== null
-            && logos.isViewModuleReady("lez_wallet_ui")
+            && logos.isViewModuleReady("phi_lez_wallet_ui")
         if (root.ready) d.updateStack(d.isWalletOpen)
         if (root.backend)
             d.showNotice(LogosNotice.Error, root.backend.notice)

@@ -1,4 +1,4 @@
-// The backend runs as the core module lez_wallet_ui_backend ("backend": "module"):
+// The backend runs as the core module phi_lez_wallet_ui_backend ("backend": "module"):
 // it is loaded and restricted to this app, and the view is connected to it
 // (no wallet is configured, so nothing reaches lez_core here). Run with `nix run .#ui-tests`.
 import { readdirSync, readFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 const root = process.env.LOGOS_QT_MCP || new URL("../result-mcp", import.meta.url).pathname;
 const { test, run } = await import(resolve(root, "test-framework/framework.mjs"));
 
-const APP = "lez_wallet_ui";
+const APP = "phi_lez_wallet_ui";
 const BACKEND = `${APP}_backend`;
 
 function sessionLog() {

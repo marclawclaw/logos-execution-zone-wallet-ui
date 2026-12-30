@@ -55,7 +55,7 @@ LezIntents::LezIntents(QObject* parent) : QObject(parent) {
     connect(&m_expiry, &QTimer::timeout, this, [this] {
         const bool dropped = m_deposits.expire(now());
         if (dropped)
-            qInfo().noquote() << "lez_wallet_ui:" << kChooseDepositIntent << "dropped: intents_module gave up on it";
+            qInfo().noquote() << "phi_lez_wallet_ui:" << kChooseDepositIntent << "dropped: intents_module gave up on it";
         showDepositRequest();
         if (dropped)
             release();
@@ -72,7 +72,7 @@ LezIntents::LezIntents(QObject* parent) : QObject(parent) {
         }
         const bool dropped = m_selects.expire(now());
         if (dropped)
-            qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "dropped: intents_module gave up on it";
+            qInfo().noquote() << "phi_lez_wallet_ui:" << kSelectIntent << "dropped: intents_module gave up on it";
         showSelectRequest();
         if (dropped)
             release();
@@ -104,7 +104,7 @@ QString LezIntents::deliver(const QString& dispatch, const QString& intent, cons
     // The close is done: the host may tear the backend down before an answer goes out, so it is
     // refused instead of taken.
     if (m_unloadDone) {
-        qInfo().noquote() << "lez_wallet_ui: refused" << intent << "for" << requester << "as the app has closed";
+        qInfo().noquote() << "phi_lez_wallet_ui: refused" << intent << "for" << requester << "as the app has closed";
         return QStringLiteral("{\"ok\":false}");
     }
     // Held from here until its answer settles: the close waits for it.
@@ -112,7 +112,7 @@ QString LezIntents::deliver(const QString& dispatch, const QString& intent, cons
     if (m_unloading) {
         // Answered cancelled. Refused instead, intents_module wouldn't end the request, and its
         // asker would wait for the broker's deadline.
-        qInfo().noquote() << "lez_wallet_ui:" << intent << "for" << requester << "answered cancelled: the app is closing";
+        qInfo().noquote() << "phi_lez_wallet_ui:" << intent << "for" << requester << "answered cancelled: the app is closing";
         QTimer::singleShot(0, this, [this, dispatch] { respond(dispatch, false, {}, QStringLiteral("cancelled")); });
         return QStringLiteral("{\"ok\":true}");
     }
@@ -125,7 +125,7 @@ QString LezIntents::deliver(const QString& dispatch, const QString& intent, cons
             return;
         // intents_module went away since: nobody waits for the answer.
         if (epoch != m_epoch) {
-            qInfo().noquote() << "lez_wallet_ui:" << intent << "for" << app
+            qInfo().noquote() << "phi_lez_wallet_ui:" << intent << "for" << app
                               << "dropped: intents_module went away";
             release();
             return;
@@ -134,7 +134,7 @@ QString LezIntents::deliver(const QString& dispatch, const QString& intent, cons
             takeSelect(dispatch, paramsJson, app);
             return;
         }
-        qInfo().noquote() << "lez_wallet_ui:" << kChooseDepositIntent << "for" << app << "waits for the person";
+        qInfo().noquote() << "phi_lez_wallet_ui:" << kChooseDepositIntent << "for" << app << "waits for the person";
         answerDeposits(m_deposits.take(dispatch.toStdString(), app.toStdString(), now()));
     });
     return QStringLiteral("{\"ok\":true}");
@@ -152,7 +152,7 @@ QString LezIntents::answerDeposit(const QString& request, const std::function<QJ
     if (target.isEmpty())
         return QStringLiteral("key");
     m_deposits.answer(request.toStdString());
-    qInfo().noquote() << "lez_wallet_ui:" << kChooseDepositIntent << "answered with a public account";
+    qInfo().noquote() << "phi_lez_wallet_ui:" << kChooseDepositIntent << "answered with a public account";
     respond(request, true, target, {});
     showDepositRequest();
     return QString();
@@ -170,12 +170,12 @@ void LezIntents::refuseDeposit(const QString& request, const QString& error, con
 void LezIntents::takeSelect(const QString& dispatch, const QString& paramsJson, const QString& app) {
     const accounts_select::Parsed parsed = accounts_select::parse(paramsJson, QDateTime::currentSecsSinceEpoch());
     if (!parsed.error.isEmpty()) {
-        qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "for" << app << "answered" << parsed.error
+        qInfo().noquote() << "phi_lez_wallet_ui:" << kSelectIntent << "for" << app << "answered" << parsed.error
                           << "(" + parsed.why + ")";
         respond(dispatch, false, {}, parsed.error);
         return;
     }
-    qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "for" << app << "waits for the person";
+    qInfo().noquote() << "phi_lez_wallet_ui:" << kSelectIntent << "for" << app << "waits for the person";
     const DepositRequests::Answers replaced = m_selects.take(dispatch.toStdString(), app.toStdString(), now());
     m_selectShown = parsed.request;
     answerSelects(replaced);
@@ -206,11 +206,11 @@ QString LezIntents::answerSelect(const QString& request, const QVector<accounts_
     QString why;
     const QJsonObject receipt = accounts_select::receipt(m_selectShown, picked, &why);
     if (receipt.isEmpty()) {
-        qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "not answered:" << why;
+        qInfo().noquote() << "phi_lez_wallet_ui:" << kSelectIntent << "not answered:" << why;
         return QStringLiteral("invalid");
     }
     m_selects.answer(request.toStdString());
-    qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "answered with" << picked.size() << "account(s) the person picked";
+    qInfo().noquote() << "phi_lez_wallet_ui:" << kSelectIntent << "answered with" << picked.size() << "account(s) the person picked";
     respond(request, true, receipt, {});
     showSelectRequest();
     return QString();
@@ -222,7 +222,7 @@ void LezIntents::declineSelect(const QString& request) {
 
 void LezIntents::answerSelects(const DepositRequests::Answers& answers) {
     for (const auto& a : answers) {
-        qInfo().noquote() << "lez_wallet_ui:" << kSelectIntent << "answered"
+        qInfo().noquote() << "phi_lez_wallet_ui:" << kSelectIntent << "answered"
                           << QString::fromStdString(a.error) << "(" + QString::fromStdString(a.why) + ")";
         respond(QString::fromStdString(a.dispatch), false, {}, QString::fromStdString(a.error));
     }
@@ -250,7 +250,7 @@ void LezIntents::showSelectRequest() {
 // Sends each answer, then shows what waits, and when intents_module gives up on it.
 void LezIntents::answerDeposits(const DepositRequests::Answers& answers) {
     for (const auto& a : answers) {
-        qInfo().noquote() << "lez_wallet_ui:" << kChooseDepositIntent << "answered"
+        qInfo().noquote() << "phi_lez_wallet_ui:" << kChooseDepositIntent << "answered"
                           << QString::fromStdString(a.error) << "(" + QString::fromStdString(a.why) + ")";
         respond(QString::fromStdString(a.dispatch), false, {}, QString::fromStdString(a.error));
     }
@@ -284,7 +284,7 @@ void LezIntents::respond(const QString& dispatch, bool ok, const QJsonObject& da
 void LezIntents::sendAnswer(const QString& dispatch, bool ok, const QString& dataJson, const QString& error,
                             int attempt, bool last) {
     if (dispatch.isEmpty() || !m_modules) {
-        qWarning().noquote() << "lez_wallet_ui: no intents_module to answer" << dispatch;
+        qWarning().noquote() << "phi_lez_wallet_ui: no intents_module to answer" << dispatch;
         release();
         return;
     }
@@ -295,14 +295,14 @@ void LezIntents::sendAnswer(const QString& dispatch, bool ok, const QString& dat
                 // this answer (answered already, withdrawn by its asker, or past its deadline).
                 if (res.ok() && !res.value.isEmpty()) {
                     if (!parseObject(res.value).value(QStringLiteral("ok")).toBool())
-                        qInfo().noquote() << "lez_wallet_ui: intents_module did not take the answer to" << dispatch;
+                        qInfo().noquote() << "phi_lez_wallet_ui: intents_module did not take the answer to" << dispatch;
                     release();
                     return;
                 }
                 // No reply: the answer may not have arrived. Sending it again is safe, because a
                 // second copy of one that did arrive is refused.
                 if (last || attempt >= kAttempts) {
-                    qWarning().noquote() << "lez_wallet_ui: could not answer" << dispatch << "after" << attempt << "tries";
+                    qWarning().noquote() << "phi_lez_wallet_ui: could not answer" << dispatch << "after" << attempt << "tries";
                     release();
                     return;
                 }
@@ -356,7 +356,7 @@ void LezIntents::subscriptionChanged(int status, std::uint64_t generation) {
 void LezIntents::restarted(bool gone) {
     if (m_unloading)
         return;
-    qInfo() << "lez_wallet_ui: intents_module went away; its requests are gone";
+    qInfo() << "phi_lez_wallet_ui: intents_module went away; its requests are gone";
     // Delivered: no asker is left to answer, so the request waiting comes down unanswered.
     const std::size_t dropped = m_deposits.forget() + m_selects.forget();
     showDepositRequest();
@@ -420,7 +420,7 @@ LogosShutdown LezIntents::close() {
 bool LezIntents::refuseWhileClosing(const char* what) const {
     if (!m_unloading)
         return false;
-    qInfo().noquote() << "lez_wallet_ui:" << what << "not asked: the app is closing";
+    qInfo().noquote() << "phi_lez_wallet_ui:" << what << "not asked: the app is closing";
     return true;
 }
 
@@ -608,7 +608,7 @@ void LezIntents::finishAsk(const QString& intent, const QString& outcome, const 
             result = QStringLiteral("bad_answer");
         }
     }
-    qInfo().noquote() << "lez_wallet_ui:" << intent << "asked:" << result;
+    qInfo().noquote() << "phi_lez_wallet_ui:" << intent << "asked:" << result;
     const int n = m_outcomes.value(intent).toMap().value(QStringLiteral("n")).toInt() + 1;
     m_outcomes.insert(intent, QVariantMap{{QStringLiteral("n"), n},
                                           {QStringLiteral("outcome"), result},

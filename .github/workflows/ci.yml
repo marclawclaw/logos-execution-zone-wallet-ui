@@ -75,10 +75,10 @@ jobs:
         run: |
           set -euo pipefail
           out="$(nix build --no-link --print-out-paths -L)"
-          plugin="$(find -L "$out" \( -name 'lez_wallet_ui_backend_plugin.so' \
-                                   -o -name 'lez_wallet_ui_backend_plugin.dylib' \) | head -1)"
+          plugin="$(find -L "$out" \( -name 'phi_lez_wallet_ui_backend_plugin.so' \
+                                   -o -name 'phi_lez_wallet_ui_backend_plugin.dylib' \) | head -1)"
           if [ -z "$plugin" ]; then
-            echo "::error::no lez_wallet_ui_backend plugin found under $out"; exit 1
+            echo "::error::no phi_lez_wallet_ui_backend plugin found under $out"; exit 1
           fi
           echo "Checking $plugin"
           undefined="$(nm -uC "$plugin" 2>/dev/null | grep -E 'LEZWallet' || true)"

@@ -22,7 +22,7 @@ struct LogosModules;
 // Source-side implementation of the LEZWalletBackend .rep interface.
 // Inheriting from LEZWalletBackendSimpleSource gives us the generated PROPs
 // and SLOTs from LEZWalletBackend.rep — all the simple ones flow over QtRO.
-// It runs as the core module lez_wallet_ui_backend ("backend": "module").
+// It runs as the core module phi_lez_wallet_ui_backend ("backend": "module").
 class LEZWalletBackend : public LEZWalletBackendSimpleSource,
                          public LogosModuleContext {
     Q_OBJECT

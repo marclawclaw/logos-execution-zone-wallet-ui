@@ -51,7 +51,7 @@ test("explorer config: the one the ui-host backend saved is loaded", async (app)
 
 test("explorer config: copied into the backend's data folder, the old one left in place", async () => {
   // lez_core keeps a sequencer config of its own in its folder; the backend's is in its folder.
-  const copies = filesUnder(join(process.env.BASECAMP_TEST_USER_DIR, "module_data", "lez_wallet_ui_backend"))
+  const copies = filesUnder(join(process.env.BASECAMP_TEST_USER_DIR, "module_data", "phi_lez_wallet_ui_backend"))
     .filter((p) => p.endsWith("sequencer_config.json"));
   if (copies.length !== 1) throw new Error(`the backend's configs: ${JSON.stringify(copies)}`);
   if (!readFileSync(copies[0], "utf8").includes(MARKER)) throw new Error("the backend's config isn't the saved one");
