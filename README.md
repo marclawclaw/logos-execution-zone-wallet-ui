@@ -31,7 +31,7 @@ nix run --override-input lez_wallet_module path:../logos-execution-zone-module \
         --override-input logos-module-builder path:../logos-module-builder
 ```
 
-`nix run` starts Basecamp with this app: the `lez_core` core module (flake input name must match `metadata.json` `dependencies`), the app's backend as the core module `lez_wallet_ui_backend`, and the QML view.
+`nix run` starts Basecamp with this app: the `lez_core` core module (flake input name must match `metadata.json` `dependencies`), the app's backend as the core module `phi_lez_wallet_ui_backend`, and the QML view.
 
 #### Building on macOS
 
@@ -94,7 +94,7 @@ logos-execution-zone-wallet-ui/
 ├── CMakeLists.txt                     # logos_module() macro
 └── src/
     ├── LEZWalletBackend.rep           # RemoteObject interface
-    ├── LEZWalletBackend.h/cpp         # Business logic, run as the core module lez_wallet_ui_backend
+    ├── LEZWalletBackend.h/cpp         # Business logic, run as the core module phi_lez_wallet_ui_backend
     ├── LEZWalletAccountModel.h/cpp    # QAbstractListModel for accounts
     ├── LEZAccountFilterModel.h/cpp    # Proxy model for account filtering
     └── qml/
@@ -104,7 +104,7 @@ logos-execution-zone-wallet-ui/
 ## Intents
 
 The app asks and answers other apps through `intents_module`, from its backend
-(`lez_wallet_ui_backend`); its view never uses Basecamp's QML intent path.
+(`phi_lez_wallet_ui_backend`); its view never uses Basecamp's QML intent path.
 
 **Provides `lez.choose_deposit_account`.** Another app (the Blockchain app's Bridge)
 asks where a deposit from the Logos Blockchain should land. The request waits until the

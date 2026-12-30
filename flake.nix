@@ -68,7 +68,7 @@
           ext = if pkgs.stdenv.hostPlatform.isDarwin then "dylib" else "so";
         in pkgs.runCommand "lez-wallet-ui-intent-provider" { nativeBuildInputs = [ pkgs.jq lm ]; } ''
           set -euo pipefail
-          plugin=${app}/lib/lez_wallet_ui_backend_plugin.${ext}
+          plugin=${app}/lib/phi_lez_wallet_ui_backend_plugin.${ext}
           methods=$(lm methods "$plugin" --json | jq -c '[.[].name]')
           test "$methods" = '["view_endpoint","deliver"]' \
             || { echo "FAIL: the backend module's methods are $methods"; exit 1; }
@@ -80,7 +80,7 @@
             *) echo "FAIL: could not read $plugin (grep exit $rc)"; exit 1 ;;
           esac
           echo "PASS: the backend module hands deliveries to LEZWalletBackend::deliver()"
-          meta=${app}/lib/lez_wallet_ui_backend/metadata.json
+          meta=${app}/lib/phi_lez_wallet_ui_backend/metadata.json
           jq -e '.provides | any(.intent == "lez.choose_deposit_account")' "$meta" > /dev/null \
             || { echo "FAIL: the backend's metadata.json does not provide lez.choose_deposit_account"; exit 1; }
           for intent in blockchain.bridge blockchain.receive_address basecamp.apps.launch; do

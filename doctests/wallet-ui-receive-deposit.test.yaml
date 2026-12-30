@@ -12,7 +12,7 @@ intro: |
   The request goes the way a real one does: a second app beside the wallet, the
   repository's intent probe (`tests/fixtures/intent-probe`), asks from its backend
   through `intents_module`; Basecamp's chooser offers the LEZ wallet; the wallet's
-  backend (`lez_wallet_ui_backend`) takes the request and the view shows it. What is
+  backend (`phi_lez_wallet_ui_backend`) takes the request and the view shows it. What is
   checked is the wallet's side of the contract:
 
   1. **Pick**: the user chooses a public account and the request is answered with

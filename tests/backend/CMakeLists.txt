@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(lez_wallet_ui_backend_test LANGUAGES CXX)
+project(phi_lez_wallet_ui_backend_test LANGUAGES CXX)
 
 # LezIntents and the Explorer's ExplorerService, compiled against fakes/logos_sdk.h instead of the
 # typed clients the builder generates: their calls run here end to end, answered by the test.

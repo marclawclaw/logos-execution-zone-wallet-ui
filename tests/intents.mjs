@@ -1,4 +1,4 @@
-// The LEZ app's intents through intents_module, from its backend (lez_wallet_ui_backend). The
+// The LEZ app's intents through intents_module, from its backend (phi_lez_wallet_ui_backend). The
 // fixture app lez_intent_probe (tests/fixtures/intent-probe) asks for lez.choose_deposit_account;
 // the chooser offers the LEZ app, it is picked, the person picks an account in the app's dialog,
 // and the probe reads the answer; without a deposit channel it is refused. The same for
@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 const root = process.env.LOGOS_QT_MCP || new URL("../result-mcp", import.meta.url).pathname;
 const { test, run } = await import(resolve(root, "test-framework/framework.mjs"));
 
-const APP = "lez_wallet_ui";
+const APP = "phi_lez_wallet_ui";
 const PROBE = "lez_intent_probe";
 const HEX = "ab".repeat(32);
 // The deposit channel set for Local in the tests that need one: Local ships none.
