@@ -1,10 +1,10 @@
 {
   "name": "lez_wallet_ui",
-  "display_name": "LEZ App",
+  "display_name": "φ LEZ App",
   "version": "1.5.0",
   "type": "ui_qml",
   "category": "wallet",
-  "description": "The Logos Execution Zone app: wallet, bridge and block explorer",
+  "description": "marclawclaw's fork of the LEZ App (φ marks our forks). The Logos Execution Zone app: wallet, bridge and block explorer",
   "author": "Logos Blockchain Team",
   "main": "lez_wallet_ui_plugin",
   "backend": "module",
