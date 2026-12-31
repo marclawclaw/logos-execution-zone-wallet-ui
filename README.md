@@ -1,5 +1,13 @@
 # logos-execution-zone-wallet-ui
 
+> This is a fork of
+> [logos-blockchain/logos-execution-zone-wallet-ui](https://github.com/logos-blockchain/logos-execution-zone-wallet-ui),
+> used by [zXMR](https://github.com/marclawclaw/zxmr). zXMR's changes are on the
+> [`zxmr-accounts-select`](https://github.com/marclawclaw/logos-execution-zone-wallet-ui/tree/zxmr-accounts-select)
+> branch, not on this one. [Why we use
+> forks](https://github.com/marclawclaw/zxmr#why-we-use-forks) says what we added and when we can
+> drop it.
+
 A QML + C++ backend UI module for the [Logos](https://logos.co) platform that provides a graphical interface to manage execution zone wallet accounts and transfers.
 
 Built with [`logos-module-builder`](https://github.com/logos-co/logos-module-builder) using the `mkLogosQmlModule` pattern (QML frontend + C++ backend with Qt Remote Objects).
