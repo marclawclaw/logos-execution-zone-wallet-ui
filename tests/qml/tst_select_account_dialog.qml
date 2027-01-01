@@ -26,6 +26,7 @@ Item {
         purpose: "Choose the account the curator acts as."
         networkName: "Local"
     }
+    ListModel { id: manyAccounts }
     SignalSpy { id: chosenSpy; target: dialog; signalName: "accountsChosen" }
     SignalSpy { id: declinedSpy; target: dialog; signalName: "declined" }
 
@@ -38,6 +39,7 @@ Item {
             dialog.requesterName = "zxmr_ui"
             dialog.purpose = "Choose the account the curator acts as."
             dialog.networkName = "Local"
+            dialog.publicAccountModel = accounts
             chosenSpy.clear()
             declinedSpy.clear()
             dialog.open()
@@ -109,6 +111,31 @@ Item {
             mouseClick(a)
             compare(dialog.chosen.length, 1)
             compare(b.selected, true)
+        }
+
+        // More accounts than the window is high: the list scrolls and the buttons stay in the window.
+        function test_many_accounts_scroll_and_choose_stays_in_reach() {
+            for (let i = manyAccounts.count; i < 30; ++i)
+                manyAccounts.append({ name: "Account number " + i, accountId: (i + 16).toString(16).repeat(32) })
+            dialog.publicAccountModel = manyAccounts
+            const choose = findChild(host.Window.contentItem, "selectAccountConfirm")
+            tryVerify(function () { return dialog.accountCount === 30 })
+            tryVerify(function () { return dialog.implicitHeight > host.height })
+            verify(dialog.y >= 0)
+            verify(choose.mapToItem(host, 0, choose.height).y <= host.height)
+
+            const last = findChild(host.Window.contentItem, "selectAccountRow29")
+            const list = dialog.scrollViewItem
+            tryVerify(function () {
+                mouseWheel(list, list.width / 2, list.height / 2, 0, -1200)
+                return last.mapToItem(list, 0, last.height).y <= list.height + 1
+            })
+            tryCompare(list.contentItem, "moving", false)
+            mouseClick(last)
+            compare(last.selected, true)
+            mouseClick(choose)
+            compare(chosenSpy.count, 1)
+            compare(chosenSpy.signalArguments[0][0], JSON.stringify([manyAccounts.get(29).accountId]))
         }
 
         function test_cancel_declines() {
