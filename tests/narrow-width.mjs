@@ -11,7 +11,8 @@ const { test, run } = await import(resolve(root, "test-framework/framework.mjs")
 
 // What the app gets in a 390 px window beside Basecamp's sidebar.
 const PHONE = 290;
-const DIALOGS = ["setLabelDialog", "receiveDepositDialog", "nodeOfflineDialog"];
+// selectAccountDialog is not next to receiveDepositDialog: with no request held, one closing closes the other.
+const DIALOGS = ["selectAccountDialog", "setLabelDialog", "receiveDepositDialog", "nodeOfflineDialog"];
 const hex = (c) => c.repeat(64);
 // Base58 "WWWWWW" + 33 × "2" + "WWWW": the widest an account's shortened address and name get.
 const WIDE_ACCOUNT = "078f358a100d571101a2626e40b85741932dab258d8961b8ab475df04830e4bb";
