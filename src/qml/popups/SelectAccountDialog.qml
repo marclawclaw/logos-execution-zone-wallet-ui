@@ -82,6 +82,10 @@ LogosDialog {
     modal: true
     dim: true
     closePolicy: root.busy ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+    anchors.centerIn: parent
+    // Centred by the app, LogosDialog doesn't limit its height: a long list would push Choose out of
+    // the window. Left to centre itself, it opens off screen after a phone's sheet (Basecamp 0.4.1).
+    height: parent ? Math.min(implicitHeight, parent.height - 2 * Theme.pageMargin(parent.width)) : implicitHeight
     preferredWidth: 440
     title: root.requesterName.length > 0
            ? qsTr("Choose an account for %1").arg(root.requesterName)

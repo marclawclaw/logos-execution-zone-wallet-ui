@@ -138,6 +138,31 @@ Item {
             compare(chosenSpy.signalArguments[0][0], JSON.stringify([manyAccounts.get(29).accountId]))
         }
 
+        // A sheet on a phone, closed, then opened again in a wider window: back in the middle of it.
+        function test_reopened_wide_after_a_phone_sheet_is_in_the_window() {
+            dialog.close()
+            tryVerify(function () { return !dialog.visible })
+            const window = host.Window.window
+            const wide = window.width
+            window.width = 390
+            host.width = 390
+            dialog.open()
+            tryVerify(function () { return dialog.opened && dialog.sheet })
+            dialog.answered = true
+            dialog.close()
+            tryVerify(function () { return !dialog.visible })
+            window.width = 1000
+            host.width = 1000
+            dialog.open()
+            tryVerify(function () { return dialog.opened && !dialog.sheet })
+            const choose = findChild(window.contentItem, "selectAccountConfirm")
+            const top = dialog.y, bottom = choose.mapToItem(host, 0, choose.height).y
+            window.width = wide
+            host.width = 600
+            verify(top >= 0, "its top at " + top)
+            verify(bottom <= host.height, "Choose ends at " + bottom + " of " + host.height)
+        }
+
         function test_cancel_declines() {
             mouseClick(findChild(host.Window.contentItem, "selectAccountCancel"))
             tryCompare(declinedSpy, "count", 1)
