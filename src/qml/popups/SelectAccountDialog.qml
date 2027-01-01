@@ -5,6 +5,8 @@ import QtQuick.Layouts
 import Logos.Theme
 import Logos.Controls
 
+import "../controls"
+import "../AccountOrder.js" as AccountOrder
 import "../Base58.js" as Base58
 import "../Format.js" as Format
 
@@ -53,6 +55,7 @@ LogosDialog {
         root.networkName = networkText
         root.many = manyAccounts
         root.chosen = []
+        listBar.reset()
         root.busy = false
         root.errorText = ""
     }
@@ -97,6 +100,7 @@ LogosDialog {
         root.busy = false
         root.errorText = ""
         root.chosen = []
+        listBar.reset()
     }
     // Declined as the close starts (Cancel, Esc, a press outside, a phone's drag), not once it has
     // finished: a newer request that comes meanwhile is not the one declined.
@@ -133,32 +137,51 @@ LogosDialog {
                   + (root.networkName.length > 0 ? " " + qsTr("Network: %1.").arg(root.networkName) : "")
         }
 
-        ColumnLayout {
+        AccountListBar {
+            id: listBar
             Layout.fillWidth: true
-            spacing: 0
-            visible: root.accountCount > 0
+            visible: root.accountCount > 1
+            withBalances: false
+            namePrefix: "selectAccount"
+        }
 
-            Repeater {
-                id: rows
-                model: root.publicAccountModel
+        AccountList {
+            id: rows
+            Layout.fillWidth: true
+            rowSpacing: 0
+            model: root.publicAccountModel
+            query: root.accountCount > 1 ? listBar.query : AccountOrder.EVERYTHING
+            // Choose never sends an account the person can't see.
+            alwaysShown: root.chosen
 
-                delegate: LogosListRow {
-                    id: row
-                    required property int index
-                    required property string name
-                    required property string accountId
-                    objectName: "selectAccountRow" + row.index
-                    Layout.fillWidth: true
-                    enabled: !root.busy
-                    title: row.name.length > 0
-                           ? row.name : qsTr("Account %1").arg(Format.shortenHead(Base58.encode(row.accountId)))
-                    subtitle: Format.shortenMiddle(Base58.encode(row.accountId), 8, 6)
-                    subtitleElide: Text.ElideMiddle
-                    selected: root.isChosen(row.accountId)
-                    value: row.selected ? qsTr("Chosen") : ""
-                    onClicked: root.toggle(row.accountId)
-                }
+            delegate: LogosListRow {
+                id: row
+                required property int index
+                required property string name
+                required property string accountId
+                objectName: "selectAccountRow" + row.index
+                visible: row.accountId in rows.ranks
+                Layout.row: rows.ranks[row.accountId] ?? 0
+                Layout.column: 0
+                Layout.fillWidth: true
+                enabled: !root.busy
+                title: AccountOrder.displayName(row.name, row.accountId)
+                subtitle: Format.shortenMiddle(Base58.encode(row.accountId), 8, 6)
+                subtitleElide: Text.ElideMiddle
+                selected: root.isChosen(row.accountId)
+                value: row.selected ? qsTr("Chosen") : ""
+                onClicked: root.toggle(row.accountId)
             }
+        }
+
+        LogosText {
+            objectName: "selectAccountNoMatch"
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            visible: root.accountCount > 1 && rows.shownCount === 0 && AccountOrder.isFiltering(listBar.query)
+            color: Theme.palette.textSecondary
+            font.pixelSize: Theme.typography.secondaryText
+            text: qsTr("No accounts match.")
         }
 
         LogosText {

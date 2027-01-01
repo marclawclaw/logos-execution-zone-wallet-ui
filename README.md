@@ -8,6 +8,7 @@ Built with [`logos-module-builder`](https://github.com/logos-co/logos-module-bui
 
 - Create and list public/private accounts
 - View account balances
+- Search accounts by name or address, sort them (named accounts first, by balance, or in the wallet's order), and hide the empty ones
 - Sync to block height
 - Public and private transfers (shielded, deshielded, private-owned)
 - First-time onboarding (config path, storage path, password)
@@ -82,6 +83,14 @@ nix develop          # enter development shell
 `nix run .#ui-tests` runs `tests/*.mjs` against the app in Basecamp, among them
 `tests/narrow-width.mjs`: at a phone's width (the 290 px the app gets in a 390 px window)
 every screen and dialog fits, and every dialog, menu and select opens as a bottom sheet.
+
+`tests/qml` tests single components without the app. It needs Qt's `qmltestrunner` and a checkout
+of the [design system](https://github.com/logos-co/logos-design-system):
+
+```bash
+QT_QPA_PLATFORM=offscreen qmltestrunner -import <logos-design-system>/src/qml -input tests/qml
+```
+
 CI lints the QML against the design system of the oldest Basecamp the app supports
 (0.4.1), and fails on any finding.
 

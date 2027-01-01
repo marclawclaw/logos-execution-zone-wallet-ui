@@ -44,6 +44,8 @@ Item {
             declinedSpy.clear()
             dialog.open()
             tryVerify(function () { return dialog.opened })
+            // Its rows are laid out just before its first frame.
+            verify(waitForPolish(host.Window.window))
         }
         function cleanup() {
             dialog.answered = true
@@ -161,6 +163,98 @@ Item {
             host.width = 600
             verify(top >= 0, "its top at " + top)
             verify(bottom <= host.height, "Choose ends at " + bottom + " of " + host.height)
+        }
+
+        function shownRows() {
+            const rows = []
+            for (let i = 0; i < dialog.accountCount; ++i) {
+                const row = findChild(host.Window.contentItem, "selectAccountRow" + i)
+                if (row.visible) rows.push(row)
+            }
+            rows.sort((a, b) => a.y - b.y)
+            return rows.map(row => row.title).join(", ")
+        }
+        function search(text) {
+            mouseClick(findChild(host.Window.contentItem, "selectAccountSearch"))
+            for (const key of text) keyClick(key)
+        }
+        function test_search_and_sort_find_an_account() {
+            compare(shownRows(), "Savings, Account 4vJ9")
+            compare(findChild(host.Window.contentItem, "selectAccountHideEmpty").visible, false)
+            const sort = findChild(host.Window.contentItem, "selectAccountSort")
+            compare(sort.count, 2)
+            search("savi")
+            tryVerify(() => shownRows() === "Savings")
+            search("zz")
+            tryVerify(() => shownRows() === "")
+            compare(findChild(host.Window.contentItem, "selectAccountNoMatch").visible, true)
+            // How many accounts there are is not what the search found.
+            compare(dialog.accountCount, 2)
+        }
+
+        // A wallet made for testing holds dozens of accounts with no name.
+        function test_named_accounts_come_first() {
+            manyAccounts.clear()
+            manyAccounts.append({ name: "", accountId: "01".repeat(32) })
+            manyAccounts.append({ name: "User", accountId: "22".repeat(32) })
+            manyAccounts.append({ name: "Curator", accountId: "33".repeat(32) })
+            dialog.publicAccountModel = manyAccounts
+            tryVerify(() => shownRows() === "Curator, User, Account 4vJ9")
+            findChild(host.Window.contentItem, "selectAccountSort").currentIndex = 1
+            tryVerify(() => shownRows() === "Account 4vJ9, User, Curator")
+            manyAccounts.clear()
+        }
+
+        // Choose never sends an account that is out of sight.
+        function test_a_chosen_account_stays_in_sight() {
+            mouseClick(findChild(host.Window.contentItem, "selectAccountRow0"))
+            search("account")
+            tryVerify(() => shownRows() === "Savings, Account 4vJ9")
+            search("zzz")
+            tryVerify(() => shownRows() === "Savings")
+            compare(findChild(host.Window.contentItem, "selectAccountNoMatch").visible, false)
+        }
+
+        function test_opened_again_it_shows_every_account() {
+            findChild(host.Window.contentItem, "selectAccountSort").currentIndex = 1
+            search("savi")
+            tryVerify(() => shownRows() === "Savings")
+            dialog.close()
+            tryVerify(() => !dialog.visible)
+            dialog.open()
+            tryVerify(() => shownRows() === "Savings, Account 4vJ9")
+            compare(findChild(host.Window.contentItem, "selectAccountSearch").text, "")
+        }
+
+        function test_a_newer_request_shows_every_account() {
+            findChild(host.Window.contentItem, "selectAccountSort").currentIndex = 1
+            search("savi")
+            tryVerify(() => shownRows() === "Savings")
+            dialog.retarget("another_app", "Other words.", "Local", false)
+            tryVerify(() => shownRows() === "Savings, Account 4vJ9")
+            compare(findChild(host.Window.contentItem, "selectAccountSearch").text, "")
+        }
+
+        // On a phone it would bring the keyboard up over the list.
+        function test_the_search_waits_to_be_pressed() {
+            const field = findChild(host.Window.contentItem, "selectAccountSearch").textInput
+            compare(field.activeFocus, false)
+            search("s")
+            compare(field.activeFocus, true)
+            dialog.close()
+            tryVerify(() => !dialog.visible)
+            dialog.open()
+            tryVerify(() => dialog.opened)
+            compare(field.activeFocus, false)
+        }
+
+        function test_one_account_has_no_search() {
+            manyAccounts.clear()
+            manyAccounts.append({ name: "Only", accountId: "22".repeat(32) })
+            dialog.publicAccountModel = manyAccounts
+            tryVerify(() => shownRows() === "Only")
+            compare(findChild(host.Window.contentItem, "selectAccountSearch").visible, false)
+            manyAccounts.clear()
         }
 
         function test_cancel_declines() {

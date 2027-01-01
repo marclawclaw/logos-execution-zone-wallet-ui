@@ -155,10 +155,31 @@ test("narrow width: a wallet made at a phone's width, its recovery phrase includ
   }, { timeout: 60000, interval: 500, description: "the wallet" });
 });
 
+test("narrow width: a second public account, so the lists can be searched", async (app) => {
+  if (await view(app, "root.publicAccountModel.rowCount()") > 1) return;
+  await view(app, "(function () { logos.watch(root.backend.createAccountPublic(), function () {}, function () {}); return true })()");
+  await app.waitFor(async () => {
+    if (!(await view(app, "root.publicAccountModel.rowCount()") > 1)) throw new Error("not yet");
+  }, { timeout: 60000, interval: 500, description: "the second account" });
+});
+
 test("narrow width: at a phone's width every tab fits", async (app) => {
   await narrow(app, PHONE);
   await view(app, "root.currentTab = 'balance'; true");
+  for (const name of ["lezAccountSearch", "lezAccountSort", "lezAccountHideEmpty"])
+    await app.waitFor(async () => {
+      if (await evalOn(app, name, "visible && width > 0 && height > 0") !== true) throw new Error("not shown");
+    }, { timeout: 5000, interval: 250, description: `${name} on the Accounts tab` });
   await nothingPastTheEdge(app, "Accounts");
+  await evalOn(app, "lezAccountSearch", "text = 'no such account'");
+  try {
+    await app.waitFor(async () => {
+      if (await evalOn(app, "lezNoPublicMatch", "visible") !== true) throw new Error("not yet");
+    }, { timeout: 5000, interval: 250, description: "No public accounts match." });
+    await nothingPastTheEdge(app, "Accounts, nothing found");
+  } finally {
+    await evalOn(app, "lezAccountSearch", "text = ''");
+  }
   // An account whose address is all wide letters (base58 "WWWWWW…WWWW"), in its name too: an
   // address is random, so the rows above may all have narrow ones.
   const original = await evalOn(app, "lezAccountAddress", "root.accountId");
