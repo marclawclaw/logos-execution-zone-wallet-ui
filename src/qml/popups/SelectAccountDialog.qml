@@ -82,7 +82,6 @@ LogosDialog {
     modal: true
     dim: true
     closePolicy: root.busy ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
-    anchors.centerIn: parent
     preferredWidth: 440
     title: root.requesterName.length > 0
            ? qsTr("Choose an account for %1").arg(root.requesterName)
