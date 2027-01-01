@@ -156,6 +156,47 @@ test("accounts: a new public account appears and Creating… clears; a failed on
   if (!/Couldn't create a public account/.test(r.notice)) throw new Error(`no failure shown: ${r.notice}`);
 });
 
+test("accounts: the search and the order find an account, and clearing brings the list back", async (app) => {
+  await walletOpen(app);
+  await onView(app, `root.currentTab = "balance"`);
+  while ((await onView(app, "d.countOf(root.publicAccountModel)")) < 2) {
+    const before = await onView(app, "d.countOf(root.publicAccountModel)");
+    await onAppView(app, "appView.createPublicAccountRequested()");
+    await until(app, "another account", async () => (await onView(app, "d.countOf(root.publicAccountModel)")) > before);
+  }
+  const onPanel = (expression) => onNamed(app, "lezAccountListBar", expression); // AccountsPanel.qml
+  // The public accounts on screen, top to bottom.
+  const shown = () => onPanel(`publicCard.list.children.filter(c => c.visible && c.accountId)
+      .sort((a, b) => a.y - b.y).map(row => row.accountId).join(",")`);
+  const shows = (what, ids) => until(app, what, async () => (await shown()) === ids.join(","), 10000);
+  let wallet = [];
+  await until(app, "the accounts", async () => {
+    wallet = (await shown()).split(",").filter((id) => id);
+    return wallet.length >= 2;
+  });
+  const first = wallet[0], last = wallet[wallet.length - 1];
+  const between = wallet.slice(1, -1);
+  const row = (id) => `publicCard.list.rowFor("${id}")`;
+  const balances = JSON.parse(await onPanel(`JSON.stringify([${row(first)}.balance, ${row(last)}.balance])`));
+  try {
+    const address = await onPanel(`${row(last)}.address`);
+    await onNamed(app, "lezAccountSearch", `text = "${address}"`);
+    await shows("only the account searched for", [last]);
+    await onNamed(app, "lezAccountSearch", `text = "no such account"`);
+    await until(app, "No public accounts match.", async () => (await onNamed(app, "lezNoPublicMatch", "visible")) === true, 10000);
+    await onNamed(app, "lezPublicClearFilters", "clicked()");
+    await shows("every account again", wallet);
+    // No chain answers here, so these two get balances of their own, one lepton apart.
+    await onPanel(`(function () { ${row(first)}.balance = "9007199254740992"; ${row(last)}.balance = "9007199254740993"; return true })()`);
+    await onNamed(app, "lezAccountSort", "currentIndex = 2");
+    expectEqual(await onNamed(app, "lezAccountSort", "displayText"), "Balance", "the order");
+    await shows("the largest balance first", [last, first, ...between]);
+  } finally {
+    await onPanel(`(function () { listBar.reset(); ${row(first)}.balance = "${balances[0]}"; ${row(last)}.balance = "${balances[1]}"; return true })()`);
+  }
+  await shows("the wallet's order again", wallet);
+});
+
 test("accounts: the account page's way back is the page header", async (app) => {
   await walletOpen(app);
   const account = await firstPublicAccount(app);

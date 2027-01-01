@@ -6,6 +6,7 @@ import Logos.Theme
 import Logos.Controls
 import Logos.Layouts
 import Logos.Icons
+import "../AccountOrder.js" as AccountOrder
 import "../Base58.js" as Base58
 import "../Format.js" as Format
 import "../Units.js" as Units
@@ -87,7 +88,7 @@ Rectangle {
                         Layout.minimumWidth: 0
                         Layout.preferredWidth: Math.ceil(implicitWidth)
                         Layout.maximumWidth: Math.ceil(implicitWidth)
-                        text: root.name || qsTr("Account %1").arg(Format.shortenHead(root.address))
+                        text: AccountOrder.displayName(root.name, root.accountId)
                         textFormat: Text.PlainText
                         font.bold: true
                         elide: Text.ElideRight
