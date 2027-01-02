@@ -27,6 +27,14 @@ add_executable(accounts_select_test
 target_include_directories(accounts_select_test PRIVATE ${SRC})
 target_link_libraries(accounts_select_test PRIVATE Qt6::Core Qt6::Test)
 
+# The token and ATA programs' state, addresses and messages: Qt Core alone.
+add_executable(token_state_test
+    token_state_test.cpp
+    ${SRC}/token_state.h
+    ${SRC}/token_state.cpp)
+target_include_directories(token_state_test PRIVATE ${SRC})
+target_link_libraries(token_state_test PRIVATE Qt6::Core Qt6::Test)
+
 add_executable(explorer_service_test
     explorer_service_test.cpp
     ${SRC}/explorer/ExplorerService.h

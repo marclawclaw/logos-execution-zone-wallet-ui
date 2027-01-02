@@ -121,7 +121,10 @@
           cmakeDir = "../tests/backend";
           cmakeFlags = [ "-DLOGOS_SDK_INCLUDE=${logos-module-builder.inputs.logos-cpp-sdk}/cpp" ];
           doCheck = true;
-          checkPhase = "QT_QPA_PLATFORM=offscreen ./backend_test && QT_QPA_PLATFORM=offscreen ./accounts_select_test && QT_QPA_PLATFORM=offscreen ./explorer_service_test";
+          checkPhase = ''
+            export QT_QPA_PLATFORM=offscreen
+            for t in backend_test accounts_select_test token_state_test explorer_service_test; do ./$t || exit 1; done
+          '';
           installPhase = "touch $out";
         };
     in
