@@ -12,6 +12,8 @@ Rectangle {
 
     property var token: null
 
+    signal sendRequested
+
     implicitHeight: layout.implicitHeight + 2 * Theme.spacing.small
     radius: Theme.spacing.radiusMedium
     color: Theme.palette.backgroundSecondary
@@ -53,6 +55,14 @@ Rectangle {
             label: qsTr("Token program")
             value: root.token ? root.token.programAddress : ""
             copyLabel: qsTr("Copy token program")
+        }
+        LogosButton {
+            objectName: "lezTokenSend"
+            Layout.alignment: Qt.AlignRight
+            compact: true
+            text: qsTr("Send")
+            enabled: !!root.token && root.token.balance !== "0"
+            onClicked: root.sendRequested()
         }
     }
 }

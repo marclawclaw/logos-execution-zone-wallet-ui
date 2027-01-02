@@ -48,7 +48,8 @@ add_executable(token_state_test
 target_include_directories(token_state_test PRIVATE ${SRC})
 target_link_libraries(token_state_test PRIVATE Qt6::Core Qt6::Test)
 
-# The tokens under each account: the book and the reads, over the fake lez_core.
+# The tokens under each account, and sending one: the book, the reads and the transactions, over
+# the fake lez_core.
 add_executable(token_holdings_test
     token_holdings_test.cpp
     ${SRC}/LEZWalletAccountModel.h
@@ -56,6 +57,8 @@ add_executable(token_holdings_test
     ${SRC}/token_book.cpp
     ${SRC}/token_holdings.h
     ${SRC}/token_holdings.cpp
+    ${SRC}/token_send.h
+    ${SRC}/token_send.cpp
     ${SRC}/token_state.cpp)
 target_include_directories(token_holdings_test BEFORE PRIVATE fakes ${SRC})
 target_link_libraries(token_holdings_test PRIVATE Qt6::Core Qt6::Test)

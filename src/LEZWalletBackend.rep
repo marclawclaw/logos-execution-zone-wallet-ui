@@ -84,6 +84,21 @@ class LEZWalletBackend
     SLOT(void addToken(int ticket, QString mint, QString holdingProgram))
     SIGNAL(tokenAdded(int ticket, QString code))
 
+    // Sending one: `token` is the key of an entry in `from`'s `tokens`. A holding of the token is
+    // paid, not an account, so the account it goes to is looked at first.
+    // Answered by tokenRecipientFound(ticket, state, holding). state: "ready", `holding` is what to
+    // pay: the account itself, or its associated holding; "create", it has none yet and
+    // createTokenHolding makes one (ask again until it is there); "other_token", it holds another
+    // token; "token", it is a mint; "private", one of this wallet's private accounts, which is never
+    // asked about; "self"; "no_program", no holding program is known, so only an account that is a
+    // holding can be paid; "gone", `from` doesn't hold the token any more; "unreadable", the
+    // sequencer didn't answer.
+    SLOT(void findTokenRecipient(int ticket, QString fromHex, QString token, QString toHex))
+    SIGNAL(tokenRecipientFound(int ticket, QString state, QString holding))
+    // `amount` in the token's base units. Answered as the sends above; `fromHex` pays the fee.
+    SLOT(QString transferToken(QString fromHex, QString token, QString toHoldingHex, QString amount, QString feeParamsJson, bool dryRun))
+    SLOT(QString createTokenHolding(QString fromHex, QString token, QString ownerHex, QString feeParamsJson, bool dryRun))
+
     // ---- Explorer (the LEZ app's Explorer tab; logic in explorer/ExplorerService) ----
     // Nothing here waits: a read is a void slot, answered later by a signal or a PROP.
     //

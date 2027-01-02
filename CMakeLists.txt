@@ -34,6 +34,8 @@ logos_module(
         src/token_book.cpp
         src/token_holdings.h
         src/token_holdings.cpp
+        src/token_send.h
+        src/token_send.cpp
         src/deposit_requests.h
         src/deposit_requests.cpp
         src/deposit_target.h

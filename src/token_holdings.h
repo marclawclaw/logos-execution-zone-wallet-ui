@@ -65,6 +65,9 @@ public:
     using Fetched = std::function<void(bool answered, const token_state::Account& account)>;
     void fetch(const QString& accountId, Fetched done);
 
+    // The ATA program for `program`'s tokens: the network's, else the book's; "" when none is known.
+    QString holdingProgramFor(const QString& program) const;
+
     // The name of the token `definition` under `program`; null when there is no such token, or it
     // couldn't be read.
     void readName(const QString& program, const QString& definition, std::function<void(const QString* name)> done);
@@ -100,7 +103,6 @@ private:
     QVector<Holding> lastKnown(const QString& account, const QString& address) const;
     // lez_core doesn't answer: the rest waits for the next read().
     void endRound();
-    QString holdingProgramFor(const QString& program) const;
 
     LEZWalletAccountModel* m_accounts;
     TokenBook* m_book;

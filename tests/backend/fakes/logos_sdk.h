@@ -210,6 +210,28 @@ public:
         answer("get_account_public", cb, res);
     }
 
+    // Every public transaction sent or simulated; `sendCallError` fails the call itself.
+    struct Sent {
+        QStringList accounts;
+        qulonglong root = 0;
+        QList<bool> signers;
+        QByteArray message;
+        QString payer;
+        QStringList programs;
+        QString feeParams;
+        bool dryRun = false;
+    };
+    QList<Sent> sent;
+    std::string sendCallError;
+    QString send_generic_public_transaction(const QStringList &accountIds, qulonglong root, const QList<bool> &signers,
+                                            QByteArray message, const QString &payer, const QStringList &programs,
+                                            const QString &feeParams, bool dryRun, logos::CallError *err = nullptr,
+                                            Timeout = Timeout()) {
+        sent << Sent{accountIds, root, signers, message, payer, programs, feeParams, dryRun};
+        if (err) err->code = sendCallError;
+        return sendCallError.empty() ? QStringLiteral(R"({"success":true,"tx_hash":"ab"})") : QString();
+    }
+
 private:
     template <typename T>
     void answer(const char *name, std::function<void(T)> cb, T value) {

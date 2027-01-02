@@ -214,6 +214,26 @@ test("narrow width: at a phone's width every tab fits", async (app) => {
   await sendForm(app, "transferTypeBar.currentIndex = 0; d.showAdvanced = true; true");
   await nothingPastTheEdge(app, "Send, Advanced");
   await sendForm(app, "d.showAdvanced = false; true");
+  await sendForm(app, `(function () {
+    var one = Qt.createQmlObject('import QtQml; QtObject { property QtObject row: QtObject { property string name; '
+      + 'property string accountId: "${WIDE_ACCOUNT}"; property string balance: "1"; property var tokens: [] } '
+      + 'property list<QtObject> rows: [row] }', root)
+    one.row.tokens = ${JSON.stringify(TOKENS)}
+    fromCombo.model = one.rows
+    return true })()`);
+  try {
+    for (const token of TOKENS) {
+      await sendForm(app, `(function () {
+        d.assetKey = "${token.key}"; d.ownTo = "${WIDE_ACCOUNT}"; d.makesHolding = true; return true })()`);
+      if (await sendForm(app, "d.token !== null && assetCombo.visible") !== true) throw new Error("no asset to send");
+      await nothingPastTheEdge(app, `Send, ${token.addedBy ? "a listed" : "an unverified"} token`);
+    }
+  } finally {
+    await sendForm(app, `(function () {
+      d.clearTo(); d.makesHolding = false
+      fromCombo.model = Qt.binding(function () { return d.fromPrivate ? root.privateAccountModel : root.publicAccountModel })
+      return true })()`);
+  }
   await view(app, "root.currentTab = 'bridge'; true");
   for (const i of [0, 1]) {
     await evalOn(app, "lezBridgeDirection", `currentIndex = ${i}`);

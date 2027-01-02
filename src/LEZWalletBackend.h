@@ -17,6 +17,7 @@
 #include "lez_intents.h"
 #include "token_book.h"
 #include "token_holdings.h"
+#include "token_send.h"
 
 class LogosAPI;
 struct LogosModules;
@@ -77,6 +78,9 @@ public slots:
     bool checkLabelAvailable(QString label) override;
     QString addLabel(QString label, QString accountIdHex, bool isPublic) override;
     void addToken(int ticket, QString mint, QString holdingProgram) override;
+    void findTokenRecipient(int ticket, QString fromHex, QString token, QString toHex) override;
+    QString transferToken(QString fromHex, QString token, QString toHoldingHex, QString amount, QString feeParamsJson, bool dryRun) override;
+    QString createTokenHolding(QString fromHex, QString token, QString ownerHex, QString feeParamsJson, bool dryRun) override;
 
     // Explorer tab: forwarded to m_explorer, answered by its signals.
     void explorerApplyConfigJson(QString json) override;
@@ -158,6 +162,7 @@ private:
     // The tokens under each public account (the model's `tokens` role).
     TokenBook m_tokenBook;
     TokenHoldings* m_tokens = nullptr;
+    TokenSend* m_tokenSend = nullptr;
 
     // modules() and its LogosAPI, once the context is ready. The raw calls
     // (unbounded proofs) go through that same LogosAPI.

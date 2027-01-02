@@ -12,6 +12,7 @@ import "controls"
 import "popups"
 import "explorer"
 import "explorer/ExplorerStatus.js" as ExplorerStatus
+import "Tokens.js" as Tokens
 
 Rectangle {
     id: root
@@ -204,24 +205,45 @@ Rectangle {
                 onResult({ ok: false, error: "", report: null })
                 return
             }
-            logos.watch(root.backend[slotName](slotArgs[0], slotArgs[1], slotArgs[2], feeParamsJson, true),
-                function(raw) {
-                    var obj = null
-                    try { obj = JSON.parse(raw) } catch (e) {}
-                    if (obj && obj.success && obj.is_dry_run) {
-                        onResult({ ok: true, report: obj, error: "", code: 0 })
-                    } else {
-                        var message = obj && obj.error ? obj.error : raw
-                        var m = String(message || "").match(/wallet FFI error (\d+)/)
-                        // detail: the wallet's own words, which the code alone loses.
-                        onResult({ ok: false, report: null, error: ffiErrors.format(message),
-                                   code: m ? parseInt(m[1]) : -1, detail: String(message || "") })
-                    }
-                },
+            if (slotName === "transferToken") {
+                tokenSender.price(slotArgs, feeParamsJson, function (recipient, raw) {
+                    onResult(raw.length > 0 ? Object.assign(read(raw), { recipient: recipient })
+                                            : { ok: false, report: null, error: Tokens.recipientProblem(recipient), code: -1 })
+                })
+                return
+            }
+            logos.watch(root.backend[slotName](...slotArgs, feeParamsJson, true),
+                function(raw) { onResult(estimator.read(raw)) },
                 function(error) {
                     onResult({ ok: false, report: null, error: qsTr("Error: %1").arg(error) })
                 })
         }
+
+        function read(raw) {
+            var obj = null
+            try { obj = JSON.parse(raw) } catch (e) {}
+            if (obj && obj.success && obj.is_dry_run)
+                return { ok: true, report: obj, error: "", code: 0 }
+            var message = obj && obj.error ? obj.error : raw
+            var m = String(message || "").match(/wallet FFI error (\d+)/)
+            // detail: the wallet's own words, which the code alone loses.
+            return { ok: false, report: null, error: ffiErrors.format(message),
+                     code: m ? parseInt(m[1]) : -1, detail: String(message || "") }
+        }
+    }
+
+    TokenSender {
+        id: tokenSender
+        function call(slot, args, feeParams, dryRun, done) {
+            logos.watch(root.backend[slot](...args, feeParams, dryRun), done,
+                        error => done(qsTr("Error: %1").arg(error)))
+        }
+        function look(ticket, from, token, to) { root.backend.findTokenRecipient(ticket, from, token, to) }
+    }
+    Connections {
+        target: root.backend
+        enabled: root.backend !== null
+        function onTokenRecipientFound(ticket, state, holding) { tokenSender.found(ticket, state, holding) }
     }
 
     // One send at a time, with the fee the Send form shows (Low / Market / Fast and any
@@ -230,7 +252,7 @@ Rectangle {
         id: sendFlow
 
         property var dashboard: null
-        // The backend slot and its (from, to, amount) arguments.
+        // The backend slot and its arguments, without the fee's.
         property string slot: ""
         property var args: []
         // Whether the real send generates a proof, which takes a while.
@@ -251,9 +273,18 @@ Rectangle {
             dashboard.transferPending = true
             dashboard.transferProving = proves
             root.walletProving = proves
-            logos.watch(root.backend[slot](args[0], args[1], args[2], feeParamsJson, false),
+            logos.watch(root.backend[slot](...args, feeParamsJson, false),
                 function(raw) { sendFlow.finish(raw) },
                 function(error) { sendFlow.finish(JSON.stringify({ success: false, error: qsTr("Error: %1").arg(error) })) })
+        }
+
+        // args as TokenSender has them.
+        function beginToken(view, args, makesHolding) {
+            if (!root.backend) return
+            dashboard = view
+            dashboard.transferPending = true
+            dashboard.transferProving = false
+            tokenSender.send(args, view.feeParams || "", makesHolding, raw => sendFlow.finish(raw))
         }
 
         function finish(raw) {
@@ -1230,6 +1261,9 @@ Rectangle {
                 }
                 onTransferPublicRequested: (fromId, toAddress, amount) =>
                     sendFlow.begin(appView, "transferPublic", [fromId, toAddress, amount], false)
+                transferMaking: tokenSender.step === "making"
+                onTransferTokenRequested: (fromId, token, toId, baseUnits, makesHolding) =>
+                    sendFlow.beginToken(appView, [fromId, token, toId, baseUnits], makesHolding)
                 onTransferPrivateRequested: (fromId, toKeysJsonOrAddress, amount) =>
                     sendFlow.begin(appView, "transferPrivate", [fromId, toKeysJsonOrAddress, amount], true)
                 onTransferPrivateOwnedRequested: (fromId, toAccountId, amount) =>

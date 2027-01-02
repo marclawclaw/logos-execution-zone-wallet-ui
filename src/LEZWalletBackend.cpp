@@ -237,6 +237,8 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
          }},
         this);
     connect(m_tokens, &TokenHoldings::added, this, &LEZWalletBackend::tokenAdded);
+    m_tokenSend = new TokenSend(m_accountModel, m_tokens, this);
+    connect(m_tokenSend, &TokenSend::recipientFound, this, &LEZWalletBackend::tokenRecipientFound);
 
     // Intents through intents_module: the view shows the deposit request waiting and what an
     // ask came to.
@@ -288,6 +290,7 @@ void LEZWalletBackend::onContextReady()
     m_logos = &modules();
     m_logosAPI = modules().api;
     m_tokens->attach(m_logos);
+    m_tokenSend->attach(m_logos);
     loadNetworkPresets();
     m_explorer->attach(m_logos, QString::fromStdString(instancePersistencePath()), m_presets.testnet.channelId);
     forwardExplorerState();
@@ -1143,6 +1146,21 @@ void LEZWalletBackend::lookForDefaultWallet()
 void LEZWalletBackend::addToken(int ticket, QString mint, QString holdingProgram)
 {
     m_tokens->add(ticket, mint, holdingProgram);
+}
+
+void LEZWalletBackend::findTokenRecipient(int ticket, QString fromHex, QString token, QString toHex)
+{
+    m_tokenSend->findRecipient(ticket, fromHex, token, toHex);
+}
+
+QString LEZWalletBackend::transferToken(QString fromHex, QString token, QString toHoldingHex, QString amount, QString feeParamsJson, bool dryRun)
+{
+    return m_tokenSend->transfer(fromHex, token, toHoldingHex, amount, feeParamsJson, dryRun);
+}
+
+QString LEZWalletBackend::createTokenHolding(QString fromHex, QString token, QString ownerHex, QString feeParamsJson, bool dryRun)
+{
+    return m_tokenSend->createHolding(fromHex, token, ownerHex, feeParamsJson, dryRun);
 }
 
 // ---- Explorer tab ----------------------------------------------------------

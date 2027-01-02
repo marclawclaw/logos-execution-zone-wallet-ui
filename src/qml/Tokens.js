@@ -36,3 +36,18 @@ function ordered(tokens) {
     const all = tokens || []
     return all.filter(t => isListed(t)).concat(all.filter(t => !isListed(t)))
 }
+
+// Why an account can't be sent a token, for a state of the backend's tokenRecipientFound.
+function recipientProblem(state) {
+    switch (state) {
+    case "ready": return ""
+    case "create": return qsTr("The recipient has no account for this token yet. Check the fee, then send again.")
+    case "other_token": return qsTr("That account holds another token, so it can't get this one.")
+    case "token": return qsTr("That is a token's id, not an account.")
+    case "private": return qsTr("That is one of your private accounts. Only public accounts can get tokens.")
+    case "self": return qsTr("That is the account it's sent from.")
+    case "no_program": return qsTr("This token can only go to an account that is a holding of it itself: the program that keeps people's holdings of it isn't known here.")
+    case "gone": return qsTr("This account doesn't hold that token any more.")
+    default: return qsTr("Couldn't look up the recipient: the sequencer didn't answer.")
+    }
+}

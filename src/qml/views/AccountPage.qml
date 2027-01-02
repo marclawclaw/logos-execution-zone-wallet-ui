@@ -34,6 +34,8 @@ Item {
     // Open this public account in the Explorer tab.
     signal viewInExplorerRequested(string accountIdBase58)
     signal addTokenRequested
+    // `token`: the key of one of the account's tokens.
+    signal sendTokenRequested(string accountId, string token)
 
     readonly property bool isPublic: row ? row.isPublic : true
     readonly property string address: row ? row.address : ""
@@ -213,6 +215,7 @@ Item {
                         objectName: "lezTokenRow"
                         Layout.fillWidth: true
                         token: modelData
+                        onSendRequested: root.sendTokenRequested(root.row.accountId, modelData.key)
                     }
                 }
             }

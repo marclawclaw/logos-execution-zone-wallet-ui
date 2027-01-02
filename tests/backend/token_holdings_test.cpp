@@ -1,5 +1,6 @@
-// TokenBook and TokenHoldings against a fake lez_core (fakes/logos_sdk.h): what an account is shown
-// to hold, what is never asked, and what a read that fails or lies leaves on screen.
+// TokenBook, TokenHoldings and TokenSend against a fake lez_core (fakes/logos_sdk.h): what an
+// account is shown to hold, what is never asked, what a read that fails or lies leaves on screen, and
+// who a token is sent to.
 #include <QtTest>
 
 #include "LEZWalletAccountModel.h"
@@ -7,6 +8,7 @@
 #include "logos_sdk.h"
 #include "token_book.h"
 #include "token_holdings.h"
+#include "token_send.h"
 
 namespace {
 const QString kOrg = QStringLiteral("LogosTest");
@@ -46,6 +48,8 @@ class TokenHoldingsTest : public QObject {
     LEZWalletAccountModel *model = nullptr;
     TokenBook *book = nullptr;
     TokenHoldings *tokens = nullptr;
+    TokenSend *sender = nullptr;
+    QString foundHolding;
     QList<QPair<int, QString>> added;
     bool explorerReady = false;
     QHash<QString, QVariantList> txs;  // by Base58 account
@@ -62,6 +66,26 @@ class TokenHoldingsTest : public QObject {
     }
     void mint(const QString &name = QStringLiteral("zXMR market 1")) {
         lez().accounts[kMint] = account({state(kToken, definitionData(name))});
+    }
+
+    // kOwner holds kMint, in its associated holding or as the account itself.
+    void hold(const QString &address) {
+        mint();
+        book->follow(kMint, kToken, kAta);
+        lez().accounts[address] = account({state(kToken, holdingData(kMint))});
+        readAll();
+        QCOMPARE(rows().size(), 1);
+        lez().accountReads.clear();
+    }
+    QString key() const { return row()["key"].toString(); }
+    // What findRecipient says of `to`, with the holding in foundHolding.
+    QString recipient(const QString &to) {
+        QSignalSpy spy(sender, &TokenSend::recipientFound);
+        sender->findRecipient(5, kOwner, key(), to);
+        if (spy.isEmpty() && !spy.wait(1000))
+            return QStringLiteral("no answer");
+        foundHolding = spy.first().at(2).toString();
+        return spy.size() == 1 && spy.first().at(0).toInt() == 5 ? spy.first().at(1).toString() : QStringLiteral("answered twice");
     }
 
 private slots:
@@ -89,11 +113,14 @@ private slots:
         connect(tokens, &TokenHoldings::added, this, [this](int ticket, const QString &code) { added << qMakePair(ticket, code); });
         tokens->attach(m);
         tokens->setNetwork(kNetwork, kAta);
+        sender = new TokenSend(model, tokens);
+        sender->attach(m);
     }
     void cleanup() {
         // A private account, or the holding a private account would have, is never asked about.
         QVERIFY(!lez().accountReads.contains(kPrivate));
         QVERIFY(!lez().accountReads.contains(ata(kPrivate)));
+        delete sender;
         delete tokens;
         delete book;
         delete model;
@@ -390,6 +417,138 @@ private slots:
         QCOMPARE(added.last().second, QString());
         QCOMPARE(book->tokens().first().holdingProgram, kAta);
         QCOMPARE(book->holdingProgramFor(id("d8")), kAta);
+    }
+
+    // ---- sent ----
+
+    void theRecipientsAssociatedHoldingIsPaid() {
+        hold(ata(kOwner));
+        lez().accounts[kOther] = account({});
+        lez().accounts[ata(kOther)] = account({state(kToken, holdingData(kMint))});
+        QCOMPARE(recipient(explorer::accountHexToBase58(kOther)), QStringLiteral("ready"));
+        QCOMPARE(foundHolding, ata(kOther));
+    }
+
+    void aRecipientThatIsAHoldingIsPaidItself() {
+        hold(ata(kOwner));
+        lez().accounts[ata(kOther)] = account({state(kToken, holdingData(kMint))});
+        QCOMPARE(recipient(ata(kOther)), QStringLiteral("ready"));
+        QCOMPARE(foundHolding, ata(kOther));
+        QCOMPARE(lez().accountReads, QStringList{ata(kOther)});
+    }
+
+    void aRecipientWithoutAHoldingNeedsOneMade() {
+        hold(ata(kOwner));
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+        QCOMPARE(foundHolding, QString());
+        // Another program's state on the address is no holding of this token's.
+        lez().accounts[ata(kOther)] = account({state(id("d8"), holdingData(kMint))});
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+    }
+
+    void aHoldingOfAnotherTokenIsNotPaid() {
+        hold(ata(kOwner));
+        const QString another = account({state(kToken, holdingData(id("23")))});
+        lez().accounts[kOther] = another;
+        QCOMPARE(recipient(kOther), QStringLiteral("other_token"));
+        lez().accounts.remove(kOther);
+        lez().accounts[ata(kOther)] = another;
+        QCOMPARE(recipient(kOther), QStringLiteral("other_token"));
+        QCOMPARE(foundHolding, QString());
+    }
+
+    void aWalletAccountThatHoldsAnotherTokenHasAnAssociatedHolding() {
+        model->replaceFromVariantList({QVariantMap{{"account_id", kOwner}, {"is_public", true}},
+                                       QVariantMap{{"account_id", kOther}, {"is_public", true}}});
+        hold(ata(kOwner));
+        lez().accounts[kOther] = account({state(kToken, holdingData(id("23")))});
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+    }
+
+    void whoCannotBePaid() {
+        hold(ata(kOwner));
+        QCOMPARE(recipient(kMint), QStringLiteral("token"));
+        lez().accountReads.clear();
+        QCOMPARE(recipient(kPrivate), QStringLiteral("private"));
+        QCOMPARE(recipient(kOwner), QStringLiteral("self"));
+        QCOMPARE(recipient(ata(kOwner)), QStringLiteral("self"));
+        QCOMPARE(recipient(QStringLiteral("nope")), QStringLiteral("gone"));
+        QVERIFY(lez().accountReads.isEmpty());
+    }
+
+    void aRecipientThatCannotBeReadIsNotTakenForANewOne() {
+        hold(ata(kOwner));
+        const QHash<QString, QString> chain = lez().accounts;
+        lez().accounts.clear();
+        QCOMPARE(recipient(kOther), QStringLiteral("unreadable"));
+        lez().accounts = chain;
+        lez().accountCallError = "timeout";
+        QCOMPARE(recipient(kOther), QStringLiteral("unreadable"));
+    }
+
+    void aTokenNobodyKeepsForOthersPaysHoldingsOnly() {
+        tokens->setNetwork(QStringLiteral("http://custom"), QString());
+        mint();
+        lez().accounts[kOwner] = account({state(kToken, holdingData(kMint))});
+        readAll();
+        QCOMPARE(recipient(kOther), QStringLiteral("no_program"));
+        lez().accounts[kOther] = account({state(kToken, holdingData(kMint))});
+        QCOMPARE(recipient(kOther), QStringLiteral("ready"));
+        QCOMPARE(foundHolding, kOther);
+    }
+
+    void anAssociatedHoldingIsSpentThroughItsProgram() {
+        hold(ata(kOwner));
+        QVERIFY(sender->transfer(kOwner, key(), ata(kOther), kBig, QStringLiteral("{\"tip\":\"1\"}"), true).contains("success"));
+        const FakeLezCore::Sent &tx = lez().sent.first();
+        QCOMPARE(tx.accounts, (QStringList{kOwner, ata(kOwner), ata(kOther)}));
+        QCOMPARE(tx.programs, (QStringList{kAta, kToken, kToken}));
+        QCOMPARE(tx.signers, (QList<bool>{true, false, false}));
+        QCOMPARE(tx.root, 0);
+        QCOMPARE(tx.payer, kOwner);
+        QCOMPARE(tx.message, token_state::ataTransferMessage(kToken, kMint, ata(kOther), kBig));
+        QCOMPARE(tx.feeParams, QStringLiteral("{\"tip\":\"1\"}"));
+        QVERIFY(tx.dryRun);
+    }
+
+    void anAccountThatIsAHoldingSpendsItItself() {
+        hold(kOwner);
+        sender->transfer(kOwner, key(), kOther, QStringLiteral("9007199254740993"), QString(), false);
+        const FakeLezCore::Sent &tx = lez().sent.first();
+        QCOMPARE(tx.accounts, (QStringList{kOwner, kOther}));
+        QCOMPARE(tx.programs, (QStringList{kToken, kToken}));
+        QCOMPARE(tx.signers, (QList<bool>{true, false}));
+        QCOMPARE(tx.message, token_state::transferMessage(kOther, QStringLiteral("9007199254740993")));
+        QVERIFY(!tx.dryRun);
+    }
+
+    void theRecipientsHoldingIsMadeAtTheSendersCost() {
+        hold(ata(kOwner));
+        sender->createHolding(kOwner, key(), kOther, QString(), false);
+        const FakeLezCore::Sent &tx = lez().sent.first();
+        QCOMPARE(tx.accounts, (QStringList{kOwner, ata(kOther), kMint}));
+        QCOMPARE(tx.programs, (QStringList{kAta, kToken, kToken}));
+        QCOMPARE(tx.signers, (QList<bool>{true, false, false}));
+        QCOMPARE(tx.payer, kOwner);
+        QCOMPARE(tx.message, token_state::ataCreateMessage(kToken, kOther, kMint));
+    }
+
+    void whatIsNotAPaymentIsNotSent() {
+        hold(ata(kOwner));
+        for (const QString &amount : {QString(), QStringLiteral("-1"), QStringLiteral("1.5"), kBig + "0"})
+            QVERIFY(!sender->transfer(kOwner, key(), ata(kOther), amount, QString(), false).contains("success"));
+        sender->transfer(kOwner, key(), QStringLiteral("nope"), QStringLiteral("1"), QString(), false);
+        sender->transfer(kPrivate, key(), ata(kOther), QStringLiteral("1"), QString(), false);
+        sender->transfer(kOwner, QStringLiteral("another"), ata(kOther), QStringLiteral("1"), QString(), false);
+        sender->createHolding(kOwner, key(), QStringLiteral("nope"), QString(), false);
+        QVERIFY(lez().sent.isEmpty());
+    }
+
+    void aSendThatGetsNoAnswerMayHaveGoneOut() {
+        hold(ata(kOwner));
+        lez().sendCallError = "timeout";
+        QVERIFY(sender->transfer(kOwner, key(), ata(kOther), QStringLiteral("1"), QString(), false).contains("look at the balance"));
+        QVERIFY(!sender->transfer(kOwner, key(), ata(kOther), QStringLiteral("1"), QString(), true).contains("look at the balance"));
     }
 };
 
