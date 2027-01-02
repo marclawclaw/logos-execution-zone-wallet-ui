@@ -41,10 +41,12 @@ signals:
 private:
     struct Source {
         QString definition, program, holding;
-        // The ATA program that derives holdings of the token: the one keeping this one, or, when
-        // the account itself is the holding, the network's. "" when none is known.
+        // The ATA program that keeps this holding and spends it, "" when the account itself is it.
         QString holdingProgram;
-        bool associated = false;  // spent through the ATA program, not by the account directly
+        // The one a holding is made under for the recipient (TokenHoldings::newHoldingProgram): never
+        // one that was only found on chain, where anyone can put one that takes the tokens back. ""
+        // when none is known.
+        QString recipientProgram;
         bool valid() const { return !holding.isEmpty(); }
     };
     struct Mention {
@@ -59,6 +61,7 @@ private:
     void look(const QString& accountId, const QString& witness,
               std::function<void(Read, const token_state::Account&)> done);
     void findHolding(int ticket, const Source& source, const QString& owner);
+    void lookForHolding(int ticket, const Source& source, const QString& owner, QStringList programs);
     // The first mention receives `message`.
     QString send(const QList<Mention>& mentions, const QByteArray& message, const QString& feeParamsJson, bool dryRun);
 

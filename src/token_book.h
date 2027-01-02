@@ -10,6 +10,10 @@
 // makes a token genuine: `addedBy` says which app asked for it and the person agreed.
 class TokenBook {
 public:
+    // Where an entry came from. Anyone can put a holding on chain that is found under an account, so
+    // what was only found there never decides which program keeps a token.
+    // Discovered is also an entry added with the network's holding program, which nobody typed.
+    enum class Source { Discovered, Typed, Approved };
     struct Token {
         QString definition;      // the mint, 64 hex, as every id here
         QString program;         // the token program it lives under
@@ -18,6 +22,7 @@ public:
         QString symbol;
         int decimals = -1;  // -1 unknown
         QString addedBy;
+        Source source = Source::Discovered;  // Approved for a listing, and only for one
 
         bool listed() const { return !addedBy.isEmpty(); }
         bool isToken(const QString& otherProgram, const QString& otherDefinition) const {
@@ -37,12 +42,17 @@ public:
     bool lists(const Token& token) const;
     // What an app listed `definition` as, or null. At most one listing per token.
     const Token* listing(const QString& program, const QString& definition) const;
-    // The holding program used with `program`'s tokens, else any in the book; "" for none.
-    QString holdingProgramFor(const QString& program) const;
+    // The holding program the person chose for this token, never for another of its program: its
+    // listing's, else the one typed last; "" for none.
+    QString holdingProgramFor(const QString& program, const QString& definition) const;
+    // Whether the person typed or approved `holdingProgram` for this token.
+    bool trusts(const QString& program, const QString& definition, const QString& holdingProgram) const;
+    // The same mint id under another token program or in another holding program's keeping.
+    QVector<Token> others(const Token& token) const;
 
-    // Follow a token typed by hand or found on chain: no symbol, nobody to vouch for it. False when
-    // the book has it or an id isn't one.
-    bool follow(const QString& definition, const QString& program, const QString& holdingProgram);
+    // Follow a token Typed or Discovered: no symbol, nobody to vouch for it. False when the book has
+    // it or an id isn't one; typing one that was only found makes it a typed one, and is true.
+    bool follow(const QString& definition, const QString& program, const QString& holdingProgram, Source source);
     // A listing the person approved; takes the place of the token's previous one, whose holding
     // program is still followed. False when the token isn't a valid listing.
     bool list(const Token& token);

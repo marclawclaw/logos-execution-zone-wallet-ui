@@ -18,29 +18,43 @@ LogosItemLayout {
     spacing: Theme.spacing.small
     minimumContentWidth: Math.min(titleRow.implicitWidth, 240)
 
-    RowLayout {
-        id: titleRow
-        spacing: Theme.spacing.small
-        LogosText {
-            objectName: "lezTokenTitle"
+    ColumnLayout {
+        spacing: Theme.spacing.tiny
+        RowLayout {
+            id: titleRow
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            Layout.preferredWidth: Math.ceil(implicitWidth)
-            Layout.maximumWidth: Math.ceil(implicitWidth)
-            text: Tokens.title(root.token)
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            font.pixelSize: root.textSize
-            font.bold: true
+            spacing: Theme.spacing.small
+            LogosText {
+                objectName: "lezTokenTitle"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: Math.ceil(implicitWidth)
+                Layout.maximumWidth: Math.ceil(implicitWidth)
+                text: Tokens.title(root.token)
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.pixelSize: root.textSize
+                font.bold: true
+            }
+            LogosText {
+                objectName: "lezTokenStanding"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: Tokens.standing(root.token)
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: Tokens.isListed(root.token) ? Theme.palette.textSecondary : Theme.palette.warning
+                font.pixelSize: Theme.typography.secondaryText
+            }
         }
         LogosText {
-            objectName: "lezTokenStanding"
+            objectName: "lezTokenWhere"
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            text: Tokens.standing(root.token)
+            visible: text.length > 0
+            text: Tokens.whereKept(root.token)
             textFormat: Text.PlainText
-            elide: Text.ElideRight
-            color: Tokens.isListed(root.token) ? Theme.palette.textSecondary : Theme.palette.warning
+            wrapMode: Text.Wrap
+            color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
         }
     }

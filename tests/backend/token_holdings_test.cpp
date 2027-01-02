@@ -71,7 +71,7 @@ class TokenHoldingsTest : public QObject {
     // kOwner holds kMint, in its associated holding or as the account itself.
     void hold(const QString &address) {
         mint();
-        book->follow(kMint, kToken, kAta);
+        book->follow(kMint, kToken, kAta, TokenBook::Source::Typed);
         lez().accounts[address] = account({state(kToken, holdingData(kMint))});
         readAll();
         QCOMPARE(rows().size(), 1);
@@ -130,10 +130,10 @@ private slots:
     // ---- the book ----
 
     void theBookIsKeptPerNetwork() {
-        QVERIFY(book->follow(kMint, kToken, kAta));
-        QVERIFY(!book->follow(kMint, kToken, kAta));
+        QVERIFY(book->follow(kMint, kToken, kAta, TokenBook::Source::Typed));
+        QVERIFY(!book->follow(kMint, kToken, kAta, TokenBook::Source::Typed));
         TokenBook again(kOrg, kApp);
-        QVERIFY(!again.follow(kMint, kToken, kAta));  // no network, no tokens
+        QVERIFY(!again.follow(kMint, kToken, kAta, TokenBook::Source::Typed));  // no network, no tokens
         again.setNetwork(QStringLiteral("http://127.0.0.1:3040"));
         QVERIFY(again.tokens().isEmpty());
         again.setNetwork(kNetwork);
@@ -142,7 +142,7 @@ private slots:
     }
 
     void aListingReplacesTheOneBefore() {
-        QVERIFY(book->follow(kMint, kToken, kAta));
+        QVERIFY(book->follow(kMint, kToken, kAta, TokenBook::Source::Typed));
         QVERIFY(book->list(listing()));
         QCOMPARE(book->tokens().size(), 1);
         QCOMPARE(book->listing(kToken, kMint)->symbol, QStringLiteral("zXMR-1"));
@@ -172,7 +172,7 @@ private slots:
         t = listing();
         t.definition = t.definition.toUpper().replace('2', 'A');
         QVERIFY(!book->list(t));
-        QVERIFY(!book->follow(QStringLiteral("zz"), kToken, kAta));
+        QVERIFY(!book->follow(QStringLiteral("zz"), kToken, kAta, TokenBook::Source::Typed));
         QVERIFY(book->tokens().isEmpty());
     }
 
@@ -210,7 +210,7 @@ private slots:
     void anUnlistedTokenClaimsNothing() {
         // Its name is the listed token's symbol: still no symbol, no decimals, nobody to vouch for it.
         mint(QStringLiteral("zXMR-1"));
-        QVERIFY(book->follow(kMint, kToken, kAta));
+        QVERIFY(book->follow(kMint, kToken, kAta, TokenBook::Source::Typed));
         lez().accounts[ata(kOwner)] = account({state(kToken, holdingData(kMint))});
         readAll();
         QCOMPARE(row()["name"].toString(), QStringLiteral("zXMR-1"));
@@ -222,7 +222,7 @@ private slots:
     void aListedTokenInAnotherProgramsKeepingIsUnverified() {
         mint();
         QVERIFY(book->list(listing()));
-        QVERIFY(book->follow(kMint, kToken, id("b2")));
+        QVERIFY(book->follow(kMint, kToken, id("b2"), TokenBook::Source::Typed));
         lez().accounts[ata(kOwner, kMint, id("b2"))] = account({state(kToken, holdingData(kMint))});
         readAll();
         QCOMPARE(row()["holdingProgram"].toString(), id("b2"));
@@ -251,7 +251,7 @@ private slots:
 
     void hostileStateAtAHoldingsAddressIsNotABalance() {
         mint();
-        QVERIFY(book->follow(kMint, kToken, kAta));
+        QVERIFY(book->follow(kMint, kToken, kAta, TokenBook::Source::Typed));
         const QStringList states{state(kToken, holdingData(kMint).chopped(2)), state(kToken, holdingData(kMint) + "00"),
                                  state(id("d8"), holdingData(kMint)), state(kToken, holdingData(id("23"))), state(kToken, "zz")};
         for (const QString &s : states) {
@@ -289,7 +289,7 @@ private slots:
 
     void tokensSurviveARelisting() {
         mint();
-        QVERIFY(book->follow(kMint, kToken, kAta));
+        QVERIFY(book->follow(kMint, kToken, kAta, TokenBook::Source::Typed));
         lez().accounts[ata(kOwner)] = account({state(kToken, holdingData(kMint))});
         readAll();
         model->replaceFromVariantList({QVariantMap{{"account_id", kOther}, {"is_public", true}},
@@ -312,7 +312,7 @@ private slots:
 
     void anotherNetworkDropsWhatIsShownAndAskedFor() {
         mint();
-        QVERIFY(book->follow(kMint, kToken, kAta));
+        QVERIFY(book->follow(kMint, kToken, kAta, TokenBook::Source::Typed));
         lez().accounts[ata(kOwner)] = account({state(kToken, holdingData(kMint))});
         readAll();
         QCOMPARE(rows().size(), 1);
@@ -416,7 +416,235 @@ private slots:
         QTRY_COMPARE(added.size(), 2);
         QCOMPARE(added.last().second, QString());
         QCOMPARE(book->tokens().first().holdingProgram, kAta);
-        QCOMPARE(book->holdingProgramFor(id("d8")), kAta);
+        QCOMPARE(book->holdingProgramFor(kToken, kMint), kAta);
+        // Nor is it taken for another token without the person seeing it.
+        lez().accounts[id("23")] = account({state(kToken, definitionData("another"))});
+        tokens->add(3, id("23"), QString());
+        QTRY_COMPARE(added.size(), 3);
+        QCOMPARE(added.last().second, QStringLiteral("need_program"));
+        QCOMPARE(book->tokens().size(), 1);
+    }
+
+    // ---- whose holding program is used ----
+
+    void aHoldingProgramOnlyFoundOnChainIsNeverTheDefault() {
+        const QString theirs = id("b9");
+        tokens->setNetwork(QStringLiteral("http://custom"), QString());
+        mint();
+        lez().accounts[id("23")] = account({state(kToken, definitionData("another"))});
+        lez().accounts[ata(kOwner, kMint, theirs)] = account({state(kToken, holdingData(kMint))});
+        txs[explorer::accountHexToBase58(kOwner)] = {
+            QVariantMap{{"accounts", QVariantList{touched(kOwner, theirs), touched(ata(kOwner, kMint, theirs), kToken)}}}};
+        explorerReady = true;
+        tokens->discover();
+        readAll();
+        QCOMPARE(row()["holdingProgram"].toString(), theirs);
+        QCOMPARE(book->holdingProgramFor(kToken, kMint), QString());
+        tokens->add(1, id("23"), QString());
+        QTRY_COMPARE(added.size(), 1);
+        QCOMPARE(added.last().second, QStringLiteral("need_program"));
+        // Nor does it keep what the recipient gets.
+        lez().accounts[kOther] = account({});
+        QCOMPARE(recipient(kOther), QStringLiteral("no_program"));
+        QVERIFY(!sender->createHolding(kOwner, key(), kOther, QString(), false).contains("success"));
+        QVERIFY(lez().sent.isEmpty());
+        // Typed, it is the person's choice, and it stays so.
+        tokens->add(2, kMint, theirs);
+        QTRY_COMPARE(added.size(), 2);
+        QCOMPARE(added.last().second, QString());
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+        TokenBook again(kOrg, kApp);
+        again.setNetwork(QStringLiteral("http://custom"));
+        QCOMPARE(again.holdingProgramFor(kToken, kMint), theirs);
+    }
+
+    void aFoundHoldingIsSpentByItsProgramAndPaidIntoTheNetworks() {
+        const QString theirs = id("b9");
+        mint();
+        QVERIFY(book->follow(kMint, kToken, theirs, TokenBook::Source::Discovered));
+        lez().accounts[ata(kOwner, kMint, theirs)] = account({state(kToken, holdingData(kMint))});
+        readAll();
+        lez().accounts[kOther] = account({});
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+        sender->createHolding(kOwner, key(), kOther, QString(), false);
+        QCOMPARE(lez().sent.last().programs.first(), kAta);
+        QCOMPARE(lez().sent.last().accounts.at(1), ata(kOther));
+        sender->transfer(kOwner, key(), ata(kOther), QStringLiteral("1"), QString(), false);
+        QCOMPARE(lez().sent.last().programs.first(), theirs);
+        // One the recipient has there already is paid, with nothing made.
+        lez().accounts[ata(kOther, kMint, theirs)] = account({state(kToken, holdingData(kMint))});
+        QCOMPARE(recipient(kOther), QStringLiteral("ready"));
+        QCOMPARE(foundHolding, ata(kOther, kMint, theirs));
+        lez().accounts[ata(kOther)] = account({state(kToken, holdingData(kMint))});
+        QCOMPARE(recipient(kOther), QStringLiteral("ready"));
+        QCOMPARE(foundHolding, ata(kOther));
+    }
+
+    void theHoldingProgramOfOneTokenIsNotAnothers_data() {
+        QTest::addColumn<bool>("approved");
+        QTest::addColumn<QString>("bad");
+        QTest::newRow("typed") << false << id("bb");
+        QTest::newRow("approved") << true << id("bb");
+        QTest::newRow("the one this token was found under") << true << id("b9");
+    }
+    void theHoldingProgramOfOneTokenIsNotAnothers() {
+        QFETCH(bool, approved);
+        QFETCH(QString, bad);
+        const QString theirs = id("b9");
+        tokens->setNetwork(QStringLiteral("http://custom"), QString());
+        mint();
+        QVERIFY(book->follow(kMint, kToken, theirs, TokenBook::Source::Discovered));
+        TokenBook::Token junk = listing(QStringLiteral("JUNK"));
+        junk.definition = id("23");
+        junk.holdingProgram = bad;
+        QVERIFY(approved ? book->list(junk) : book->follow(junk.definition, kToken, bad, TokenBook::Source::Typed));
+        lez().accounts[ata(kOwner, kMint, theirs)] = account({state(kToken, holdingData(kMint))});
+        readAll();
+        lez().accounts[kOther] = account({});
+        QCOMPARE(recipient(kOther), QStringLiteral("no_program"));
+        lez().accounts[ata(kOther, kMint, theirs)] = account({state(kToken, holdingData(kMint))});
+        QCOMPARE(recipient(kOther), QStringLiteral("ready"));
+        QCOMPARE(foundHolding, ata(kOther, kMint, theirs));
+        QVERIFY(bad == theirs || !lez().accountReads.contains(ata(kOther, kMint, bad)));
+    }
+
+    void aListingsOwnHoldingProgramIsUsed_data() {
+        QTest::addColumn<QString>("preset");
+        QTest::newRow("no preset") << QString();
+        QTest::newRow("before the network's") << id("b2");
+    }
+    void aListingsOwnHoldingProgramIsUsed() {
+        QFETCH(QString, preset);
+        tokens->setNetwork(QStringLiteral("http://custom"), preset);
+        mint();
+        QVERIFY(book->follow(id("23"), kToken, id("bb"), TokenBook::Source::Typed));
+        QVERIFY(book->list(listing()));
+        lez().accounts[kOwner] = account({state(kToken, holdingData(kMint))});
+        readAll();
+        lez().accounts[kOther] = account({});
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+        sender->createHolding(kOwner, key(), kOther, QString(), false);
+        QCOMPARE(lez().sent.last().programs.first(), kAta);
+        // Not when the sender's holding is under the network's: a listing doesn't move those.
+        if (preset.isEmpty())
+            return;
+        lez().accounts.remove(kOwner);
+        QVERIFY(book->follow(kMint, kToken, preset, TokenBook::Source::Discovered));
+        lez().accounts[ata(kOwner, kMint, preset)] = account({state(kToken, holdingData(kMint))});
+        tokens->setNetwork(QStringLiteral("http://another"), preset);
+        tokens->setNetwork(QStringLiteral("http://custom"), preset);
+        readAll();
+        sender->createHolding(kOwner, key(), kOther, QString(), false);
+        QCOMPARE(lez().sent.last().programs.first(), preset);
+    }
+
+    void anOfferNamesTheNetworksHoldingProgramWhenItIsAnother() {
+        const auto named = [this] {
+            return tokens->offer(listing(), QString()).value(QStringLiteral("networkHoldingProgramAddress")).toString();
+        };
+        tokens->setNetwork(QStringLiteral("http://custom"), id("b7"));
+        QCOMPARE(named(), explorer::accountHexToBase58(id("b7")));
+        tokens->setNetwork(QStringLiteral("http://custom"), kAta);
+        QCOMPARE(named(), QString());
+        tokens->setNetwork(QStringLiteral("http://custom"), QString());
+        QCOMPARE(named(), QString());
+    }
+
+    void theProgramTypedLastIsUsed() {
+        QVERIFY(book->follow(kMint, kToken, id("b2"), TokenBook::Source::Discovered));
+        QVERIFY(book->follow(kMint, kToken, id("b3"), TokenBook::Source::Typed));
+        QVERIFY(book->follow(kMint, kToken, id("b2"), TokenBook::Source::Typed));
+        QCOMPARE(book->holdingProgramFor(kToken, kMint), id("b2"));
+    }
+
+    void theNetworksProgramIsNotTheOneTyped() {
+        mint();
+        tokens->add(1, kMint, QString());
+        QTRY_COMPARE(added.size(), 1);
+        QCOMPARE(added.last().second, QString());
+        QCOMPARE(book->tokens().first().holdingProgram, kAta);
+        QCOMPARE(book->holdingProgramFor(kToken, kMint), QString());
+    }
+
+    void theSourceIsKeptAndAReplacedListingLosesItsSay() {
+        const QString found = id("b9");
+        QVERIFY(book->follow(kMint, kToken, found, TokenBook::Source::Discovered));
+        QCOMPARE(book->holdingProgramFor(kToken, kMint), QString());
+        QVERIFY(book->list(listing()));
+        QCOMPARE(book->holdingProgramFor(kToken, kMint), kAta);
+        TokenBook again(kOrg, kApp);
+        again.setNetwork(kNetwork);
+        QCOMPARE(again.holdingProgramFor(kToken, kMint), kAta);
+        QVERIFY(!again.trusts(kToken, kMint, found));
+        TokenBook::Token moved = listing();
+        moved.holdingProgram = id("b2");
+        QVERIFY(book->list(moved));
+        QCOMPARE(book->holdingProgramFor(kToken, kMint), id("b2"));
+        QVERIFY(!book->trusts(kToken, kMint, kAta));
+    }
+
+    // ---- what the person is asked ----
+
+    void anOfferNamesItsProgramsAndTheOtherEntriesOfItsMint() {
+        hold(ata(kOwner));
+        QVERIFY(book->list(listing()));
+        const auto b58 = [](const QString &hex) { return explorer::accountHexToBase58(hex); };
+        TokenBook::Token fake = listing();
+        fake.program = id("d8");
+        QVariantMap offer = tokens->offer(fake, QStringLiteral("zXMR market 1"));
+        QCOMPARE(offer["programAddress"].toString(), b58(id("d8")));
+        QCOMPARE(offer["holdingProgramAddress"].toString(), b58(kAta));
+        QVERIFY(offer["replaces"].toMap().isEmpty());
+        QCOMPARE(offer["others"].toList().size(), 1);
+        QCOMPARE(offer["others"].toList().first().toMap()["programAddress"].toString(), b58(kToken));
+        QCOMPARE(offer["others"].toList().first().toMap()["addedBy"].toString(), QStringLiteral("zXMR"));
+
+        TokenBook::Token moved = listing();
+        moved.holdingProgram = id("b2");
+        offer = tokens->offer(moved, QString());
+        QCOMPARE(offer["replaces"].toMap()["holdingProgramAddress"].toString(), b58(kAta));
+        QCOMPARE(offer["holdingProgramAddress"].toString(), b58(id("b2")));
+        QVERIFY(offer["others"].toList().isEmpty());
+
+        // The row of a held one names them too, whichever accounts hold those.
+        QVERIFY(book->list(fake));
+        readAll();
+        QCOMPARE(row()["holdingProgramAddress"].toString(), b58(kAta));
+        QCOMPARE(row()["twins"].toList().size(), 1);
+        QCOMPARE(row()["twins"].toList().first().toMap()["programAddress"].toString(), b58(id("d8")));
+        QCOMPARE(row()["twins"].toList().first().toMap()["addedBy"].toString(), QStringLiteral("zXMR"));
+
+        QVERIFY(book->follow(kMint, kToken, id("b3"), TokenBook::Source::Discovered));
+        QCOMPARE(tokens->offer(moved, QString())["others"].toList().size(), 2);
+    }
+
+    void anOfferNamesAnotherTokenListedByItsSymbol() {
+        TokenBook::Token other = listing(QStringLiteral("ZX.MR_1"));
+        other.definition = id("23");
+        QVERIFY(book->list(other));
+        const QVariantList same = tokens->offer(listing(), QString())["sameSymbol"].toList();
+        QCOMPARE(same.size(), 1);
+        QCOMPARE(same.first().toMap()["symbol"].toString(), QStringLiteral("ZX.MR_1"));
+        QCOMPARE(same.first().toMap()["definitionAddress"].toString(), explorer::accountHexToBase58(id("23")));
+        QVERIFY(tokens->offer(listing(QStringLiteral("zXMR-2")), QString())["sameSymbol"].toList().isEmpty());
+        QVERIFY(tokens->offer(other, QString())["sameSymbol"].toList().isEmpty());  // itself
+    }
+
+    void anOfferNamesATokenThatAnAccountItselfHolds() {
+        mint();
+        lez().accounts[kOwner] = account({state(kToken, holdingData(kMint))});
+        readAll();
+        QVERIFY(book->tokens().isEmpty());
+        TokenBook::Token fake = listing();
+        fake.program = id("d8");
+        const QVariantList others = tokens->offer(fake, QString())["others"].toList();
+        QCOMPARE(others.size(), 1);
+        QCOMPARE(others.first().toMap()["programAddress"].toString(), explorer::accountHexToBase58(kToken));
+        QCOMPARE(others.first().toMap()["holdingProgramAddress"].toString(), QString());
+        QVERIFY(tokens->offer(listing(), QString())["others"].toList().isEmpty());  // the same token
+        // Named once when the book has it too.
+        QVERIFY(book->follow(kMint, kToken, kAta, TokenBook::Source::Typed));
+        QCOMPARE(tokens->offer(fake, QString())["others"].toList().size(), 1);
     }
 
     // ---- sent ----
@@ -439,6 +667,7 @@ private slots:
 
     void aRecipientWithoutAHoldingNeedsOneMade() {
         hold(ata(kOwner));
+        lez().accounts[kOther] = account({});
         QCOMPARE(recipient(kOther), QStringLiteral("create"));
         QCOMPARE(foundHolding, QString());
         // Another program's state on the address is no holding of this token's.
@@ -451,7 +680,7 @@ private slots:
         const QString another = account({state(kToken, holdingData(id("23")))});
         lez().accounts[kOther] = another;
         QCOMPARE(recipient(kOther), QStringLiteral("other_token"));
-        lez().accounts.remove(kOther);
+        lez().accounts[kOther] = account({});
         lez().accounts[ata(kOther)] = another;
         QCOMPARE(recipient(kOther), QStringLiteral("other_token"));
         QCOMPARE(foundHolding, QString());
@@ -463,6 +692,57 @@ private slots:
         hold(ata(kOwner));
         lez().accounts[kOther] = account({state(kToken, holdingData(id("23")))});
         QCOMPARE(recipient(kOther), QStringLiteral("create"));
+        // Nor need it be on chain yet: the wallet holds its key.
+        lez().accounts.remove(kOther);
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+    }
+
+    void anAccountTheChainHasNeverSeenIsNotPaid() {
+        hold(ata(kOwner));
+        QCOMPARE(recipient(kOther), QStringLiteral("unseen"));
+        QVERIFY(!lez().accountReads.contains(ata(kOther)));
+        // Nor if somebody made a holding for it: anyone can.
+        lez().accounts[ata(kOther)] = account({state(kToken, holdingData(kMint))});
+        QCOMPARE(recipient(kOther), QStringLiteral("unseen"));
+    }
+
+    void aHoldingUnderAnyProgramIsNotPaid() {
+        hold(ata(kOwner));
+        lez().accounts[kOther] = account({state(id("d8"), holdingData(id("23")))});
+        QCOMPARE(recipient(kOther), QStringLiteral("other_token"));
+        // The same mint under another program is another token.
+        lez().accounts[kOther] = account({state(id("d8"), holdingData(kMint))});
+        QCOMPARE(recipient(kOther), QStringLiteral("other_token"));
+    }
+
+    void aMintUnderAnyProgramIsNotPaid() {
+        hold(ata(kOwner));
+        lez().accounts[kOther] = account({state(id("d8"), definitionData("x"))});
+        QCOMPARE(recipient(kOther), QStringLiteral("token"));
+    }
+
+    void anAccountAProgramControlsIsNotPaid() {
+        hold(ata(kOwner));
+        const QString pool = account({state(id("d8"), "0102")});
+        lez().accounts[kOther] = pool;
+        QCOMPARE(recipient(kOther), QStringLiteral("program_owned"));
+        // A key has signed for it, so it can spend.
+        lez().accounts[kOther] = QString(pool).replace(R"("nonce":"0")", R"("nonce":"1")");
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+        // It has only got native coins.
+        lez().accounts[kOther] = account({state(QString(64, '0'), "05" + QString(30, '0'))});
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+        // It is the wallet's own, which has the key.
+        lez().accounts[kOther] = pool;
+        model->replaceFromVariantList({QVariantMap{{"account_id", kOwner}, {"is_public", true}},
+                                       QVariantMap{{"account_id", kOther}, {"is_public", true}}});
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+    }
+
+    void aProgramIsNotPaid() {
+        hold(ata(kOwner));
+        lez().accounts[kOther] = account({state(id("fe"), "0102")});
+        QCOMPARE(recipient(kOther), QStringLiteral("program"));
     }
 
     void whoCannotBePaid() {
@@ -491,6 +771,7 @@ private slots:
         mint();
         lez().accounts[kOwner] = account({state(kToken, holdingData(kMint))});
         readAll();
+        lez().accounts[kOther] = account({});
         QCOMPARE(recipient(kOther), QStringLiteral("no_program"));
         lez().accounts[kOther] = account({state(kToken, holdingData(kMint))});
         QCOMPARE(recipient(kOther), QStringLiteral("ready"));

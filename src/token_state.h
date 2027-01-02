@@ -33,6 +33,9 @@ struct Holding {
 std::optional<Definition> decodeDefinition(const QByteArray& state);
 std::optional<Holding> decodeHolding(const QByteArray& state);
 
+// LEZ's program loader: an account with a state under it is a deployed program.
+inline const QString PROGRAM_LOADER = QStringLiteral("fe").repeated(32);
+
 // An account as lez_core's get_account_public returns it. `found` is false for "", which is its
 // answer both for an account that isn't on chain and for a read that failed.
 struct ActorState {
@@ -41,10 +44,18 @@ struct ActorState {
 };
 struct Account {
     bool found = false;
+    bool signedOnce = false;     // its nonce isn't 0: somebody has signed for it with a key
     QVector<ActorState> states;  // without the native token program's
 
     std::optional<Definition> definitionUnder(const QString& program) const;
     std::optional<Holding> holdingUnder(const QString& program) const;
+    // Under any program, whether or not it is a token program the wallet knows.
+    bool isProgram() const;
+    bool isSomeDefinition() const;
+    bool isSomeHolding() const;
+    // A program has data on it and no key has ever signed for it: a pool, a vault or the like, or
+    // somebody's unused account that a program wrote on, which looks the same.
+    bool looksProgramOwned() const;
 };
 Account readAccount(const QString& json);
 
@@ -65,8 +76,15 @@ QByteArray ataTransferMessage(const QString& tokenProgram, const QString& defini
 // ata_core::Message::Create, which anyone may send and which keeps a holding that exists.
 QByteArray ataCreateMessage(const QString& tokenProgram, const QString& owner, const QString& definition);
 
-// A symbol an app may give a token: 1 to 16 printable characters, trimmed.
+// The native token's name, as src/qml/Units.js has it.
+inline const QString NATIVE_SYMBOL = QStringLiteral("TestToken");
+
+// A symbol an app may give a token: a letter, then up to 15 of letters, digits, "-", "_" and ".", all
+// ASCII. One that started with a digit would read as part of the amount. None that reads as the
+// native token's.
 bool validSymbol(const QString& symbol);
+// Whether two symbols are the same but for case, "-", "_" and ".".
+bool sameSymbol(const QString& a, const QString& b);
 bool validDecimals(int decimals);
 
 // A name from the chain, fit to show on one line: no control, format or line-breaking characters,

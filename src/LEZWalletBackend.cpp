@@ -1272,17 +1272,9 @@ QString LEZWalletBackend::presentTokenRequest(QString request)
             m_intents->refuseToken(request, QStringLiteral("failed"), QStringLiteral("no such token on chain"));
             return;
         }
-        QVariantMap replaces;
-        if (const TokenBook::Token* old = m_tokenBook.listing(token.program, token.definition))
-            replaces = {{QStringLiteral("symbol"), old->symbol},
-                        {QStringLiteral("decimals"), old->decimals},
-                        {QStringLiteral("addedBy"), old->addedBy}};
-        setTokenOffered({{QStringLiteral("request"), request},
-                         {QStringLiteral("definitionAddress"), explorer::accountHexToBase58(token.definition)},
-                         {QStringLiteral("symbol"), token.symbol},
-                         {QStringLiteral("decimals"), token.decimals},
-                         {QStringLiteral("name"), *name},
-                         {QStringLiteral("replaces"), replaces}});
+        QVariantMap offered = m_tokens->offer(token, *name);
+        offered.insert(QStringLiteral("request"), request);
+        setTokenOffered(offered);
     });
     // Asked and answered without waiting when the name was known already.
     return tokenOffered().value(QStringLiteral("request")).toString() == request ? QString() : QStringLiteral("checking");

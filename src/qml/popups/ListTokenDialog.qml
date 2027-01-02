@@ -3,6 +3,8 @@ import QtQuick.Layouts
 
 import Logos.Theme
 import Logos.Controls
+import "../controls"
+import "../Format.js" as Format
 
 // Answers another app's lez.tokens.watch request: the person decides whether the wallet goes by the
 // symbol and decimals that app gives a token. The chain has neither, and its name proves nothing,
@@ -13,13 +15,15 @@ RequestDialog {
     // The requester's own words, shown as its.
     property string purpose: ""
     property string networkName: ""
-    // The backend's tokenOffered: { definitionAddress, symbol, decimals, name, replaces }.
+    // The backend's tokenOffered.
     property var token: ({})
 
     signal agreed()
 
     readonly property string app: root.requesterName.length > 0 ? root.requesterName : qsTr("An app")
     readonly property var replaces: root.token.replaces ?? ({})
+    readonly property bool movesHoldings: root.replaces.holdingProgramAddress !== undefined
+                                          && root.replaces.holdingProgramAddress !== root.token.holdingProgramAddress
 
     function retarget(name, purposeText, networkText, offered) {
         root.requesterName = name
@@ -31,6 +35,14 @@ RequestDialog {
     }
 
     title: qsTr("List this token?")
+
+    component Warning: LogosText {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        color: Theme.palette.warning
+        font.pixelSize: Theme.typography.secondaryText
+    }
 
     component Field: ColumnLayout {
         id: field
@@ -95,16 +107,60 @@ RequestDialog {
             label: qsTr("What the token calls itself on the chain")
             value: root.token.name ?? ""
         }
-        LogosText {
-            objectName: "listTokenReplaces"
+        ShortId {
+            objectName: "listTokenProgram"
             Layout.fillWidth: true
+            label: qsTr("Token program")
+            value: root.token.programAddress ?? ""
+            copyLabel: qsTr("Copy token program")
+        }
+        ShortId {
+            objectName: "listTokenHoldingProgram"
+            Layout.fillWidth: true
+            label: qsTr("Holding program")
+            value: root.token.holdingProgramAddress ?? ""
+            copyLabel: qsTr("Copy holding program")
+        }
+        Warning {
+            objectName: "listTokenReplaces"
             visible: root.replaces.symbol !== undefined
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            color: Theme.palette.warning
-            font.pixelSize: Theme.typography.secondaryText
             text: qsTr("This token is listed now as %1 with %2 decimals, by %3. That listing would be replaced.")
                       .arg(root.replaces.symbol ?? "").arg(root.replaces.decimals ?? "").arg(root.replaces.addedBy ?? "")
+        }
+        Warning {
+            objectName: "listTokenMoves"
+            visible: root.movesHoldings
+            text: qsTr("This would change the program that holds the token for people, from %1 to %2. A holding program can take the tokens it holds.")
+                      .arg(Format.shortenMiddle(root.replaces.holdingProgramAddress ?? ""))
+                      .arg(Format.shortenMiddle(root.token.holdingProgramAddress ?? ""))
+        }
+        Warning {
+            objectName: "listTokenNotNetworks"
+            visible: (root.token.networkHoldingProgramAddress ?? "").length > 0
+            text: qsTr("The holding program isn't this network's usual one, %1. A holding program can take the tokens it holds.")
+                      .arg(Format.shortenMiddle(root.token.networkHoldingProgramAddress ?? ""))
+        }
+        Repeater {
+            model: root.token.others ?? []
+            Warning {
+                required property var modelData
+                objectName: "listTokenOther"
+                text: qsTr("This token id is in your wallet already under other programs: token program %1, %2%3. Another program can copy a token's id and name.")
+                          .arg(Format.shortenMiddle(modelData.programAddress))
+                          .arg(modelData.holdingProgramAddress.length > 0
+                               ? qsTr("holding program %1").arg(Format.shortenMiddle(modelData.holdingProgramAddress))
+                               : qsTr("held by one of your accounts itself"))
+                          .arg(modelData.addedBy.length > 0 ? qsTr(", listed as %1 by %2").arg(modelData.symbol).arg(modelData.addedBy) : "")
+            }
+        }
+        Repeater {
+            model: root.token.sameSymbol ?? []
+            Warning {
+                required property var modelData
+                objectName: "listTokenSameSymbol"
+                text: qsTr("Another token is listed as %1 already, by %2. Its token id is %3.")
+                          .arg(modelData.symbol).arg(modelData.addedBy).arg(Format.shortenMiddle(modelData.definitionAddress))
+            }
         }
         LogosText {
             Layout.fillWidth: true

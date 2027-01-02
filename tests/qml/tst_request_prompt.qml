@@ -12,7 +12,9 @@ Item {
     height: 700
 
     readonly property var offered: ({ request: "t1", definitionAddress: "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy9x2Zu5Nz5o",
-                                      symbol: "zXMR-1", decimals: 12, name: "zXMR market 1", replaces: {} })
+                                      symbol: "zXMR-1", decimals: 12, name: "zXMR market 1", replaces: {}, others: [],
+                                      programAddress: "FWX7CEBW3fkYDYgrJUVvuhDgEP1XEk7QmnVkAjAbaK2Y",
+                                      holdingProgramAddress: "CvZx4rWpfZ4hFsoUxsDNzH7ZN9R4xX8hgzdyegMoGMeQ" })
 
     ListTokenDialog {
         id: dialog
@@ -150,6 +152,52 @@ Item {
             verify(!text("listTokenReplaces").visible)
             for (const name of ["listTokenPurpose", "listTokenExplanation", "listTokenReplaces"])
                 compare(text(name).textFormat, Text.PlainText)
+        }
+
+        function test_its_programs_are_shown_and_can_be_copied() {
+            open("t1")
+            compare(text("listTokenProgram").value, host.offered.programAddress)
+            compare(text("listTokenHoldingProgram").value, host.offered.holdingProgramAddress)
+            verify(text("listTokenProgram").visible && text("listTokenHoldingProgram").visible)
+            verify(!text("listTokenMoves").visible)
+            compare(text("listTokenOther"), null)
+        }
+
+        function test_it_warns_of_the_same_id_under_other_programs() {
+            open("t1")
+            const other = { programAddress: "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy9x2Zu5Nz5o", symbol: "zXMR", addedBy: "other_ui",
+                            holdingProgramAddress: host.offered.holdingProgramAddress }
+            dialog.token = Object.assign({}, host.offered, { others: [other] })
+            const warning = text("listTokenOther").text
+            verify(warning.includes("token program 3J98t1…Nz5o, holding program CvZx4r…GMeQ, listed as zXMR by other_ui."), warning)
+            dialog.token = Object.assign({}, host.offered, { others: [Object.assign({}, other, { addedBy: "", holdingProgramAddress: "" })] })
+            verify(text("listTokenOther").text.includes("token program 3J98t1…Nz5o, held by one of your accounts itself."))
+        }
+
+        function test_it_warns_of_another_token_with_the_symbol() {
+            open("t1")
+            compare(text("listTokenSameSymbol"), null)
+            dialog.token = Object.assign({}, host.offered, { sameSymbol: [{ symbol: "ZXMR1", addedBy: "other_ui",
+                definitionAddress: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin" }] })
+            compare(text("listTokenSameSymbol").text, "Another token is listed as ZXMR1 already, by other_ui. Its token id is 9xQeWv…VFin.")
+        }
+
+        function test_it_warns_when_the_holder_would_change() {
+            open("t1")
+            const now = { symbol: "zXMR-1", decimals: 12, addedBy: "zxmr_ui", holdingProgramAddress: host.offered.holdingProgramAddress }
+            dialog.token = Object.assign({}, host.offered, { replaces: now })
+            verify(!text("listTokenMoves").visible)
+            dialog.token = Object.assign({}, host.offered, { replaces: now, holdingProgramAddress: "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy9x2Zu5Nz5o" })
+            verify(text("listTokenMoves").visible)
+            verify(text("listTokenMoves").text.includes("from CvZx4r…GMeQ to 3J98t1…Nz5o"))
+        }
+
+        function test_it_warns_when_the_holding_program_is_not_the_networks() {
+            open("t1")
+            verify(!text("listTokenNotNetworks").visible)
+            dialog.token = Object.assign({}, host.offered, { networkHoldingProgramAddress: "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy9x2Zu5Nz5o" })
+            verify(text("listTokenNotNetworks").visible)
+            verify(text("listTokenNotNetworks").text.includes("3J98t1…Nz5o"))
         }
 
         function test_it_says_what_it_replaces() {

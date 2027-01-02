@@ -52,6 +52,34 @@ Item {
         }
         function textOf(item, objectName) { return all(item, objectName).map(t => t.text).join("|") }
 
+        function test_tokens_of_one_id_read_differently() {
+            const keeper = "CvZx4rWpfZ4hFsoUxsDNzH7ZN9R4xX8hgzdyegMoGMeQ"
+            const fakeProgram = { programAddress: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin" }
+            const real = host.listed({ holdingProgramAddress: keeper })
+            const fake = host.listed(Object.assign({ holdingProgramAddress: keeper }, fakeProgram))
+            compare(Tokens.whereKept(real), "")
+            compare(Tokens.whereKept(host.listed({ twins: [host.token(fakeProgram)] })), "")     // the only listed one
+            // On its own account's row too: the other may be another account's.
+            compare(Tokens.whereKept(host.token(fakeProgram)), "program 9xQeWv…VFin")
+            compare(Tokens.whereKept(Object.assign({ twins: [real] }, fake)), "program 9xQeWv…VFin")
+            compare(Tokens.whereKept(Object.assign({ twins: [fake] }, real)), "program FWX7CE…aK2Y")
+            compare(Tokens.whereKept(host.token({ twins: [real], holdingProgramAddress: keeper })), "program FWX7CE…aK2Y  ·  kept by CvZx4r…GMeQ")
+            compare(Tokens.whereKept(host.listed({ twins: [real], holdingProgramAddress: "" })), "in the account itself")
+            const row = createTemporaryObject(rowComponent, host, { tokens: [Object.assign({ twins: [fake] }, real), Object.assign({ twins: [real] }, fake)] })
+            compare(textOf(row, "lezTokenWhere"), "program FWX7CE…aK2Y|program 9xQeWv…VFin")
+        }
+
+        function test_what_is_said_of_an_account_not_on_chain_holds_if_it_has_the_token() {
+            const said = Tokens.recipientProblem("unseen")
+            verify(said.includes("no public account at this address") && said.includes("received some " + Units.SYMBOL), said)
+            verify(!said.includes("received anything"), said)
+        }
+
+        function test_every_refusal_has_its_own_words() {
+            const states = ["unseen", "program", "program_owned", "other_token", "token", "private", "self", "no_program", "gone", "unreadable"]
+            compare(new Set(states.map(Tokens.recipientProblem)).size, states.length)
+        }
+
         function test_amounts_are_exact_at_any_size() {
             compare(Tokens.amount(host.most, host.listed(), us), "340,282,366,920,938,463,463,374,607.431768211455 zXMR-1")
             compare(Tokens.amount(host.most, host.token(), us), "340,282,366,920,938,463,463,374,607,431,768,211,455 base units")

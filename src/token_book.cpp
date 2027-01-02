@@ -50,17 +50,39 @@ bool TokenBook::lists(const Token& token) const {
     return known && known->sameAs(token) && known->symbol == token.symbol && known->decimals == token.decimals;
 }
 
-QString TokenBook::holdingProgramFor(const QString& program) const {
-    for (const Token& t : m_tokens)
-        if (t.program == program)
-            return t.holdingProgram;
-    return m_tokens.isEmpty() ? QString() : m_tokens.first().holdingProgram;
+QString TokenBook::holdingProgramFor(const QString& program, const QString& definition) const {
+    if (const Token* listed = listing(program, definition))
+        return listed->holdingProgram;
+    const auto typed = std::find_if(m_tokens.crbegin(), m_tokens.crend(), [&](const Token& t) {
+        return t.isToken(program, definition) && t.source == Source::Typed;
+    });
+    return typed == m_tokens.crend() ? QString() : typed->holdingProgram;
 }
 
-bool TokenBook::follow(const QString& definition, const QString& program, const QString& holdingProgram) {
-    const Token token{definition, program, holdingProgram, {}, -1, {}};
-    if (m_network.isEmpty() || !valid(token) || has(token))
+bool TokenBook::trusts(const QString& program, const QString& definition, const QString& holdingProgram) const {
+    return std::any_of(m_tokens.cbegin(), m_tokens.cend(), [&](const Token& t) {
+        return t.isToken(program, definition) && t.holdingProgram == holdingProgram && t.source != Source::Discovered;
+    });
+}
+
+QVector<TokenBook::Token> TokenBook::others(const Token& token) const {
+    QVector<Token> found;
+    for (const Token& t : m_tokens)
+        if (t.definition == token.definition && !t.sameAs(token))
+            found.append(t);
+    return found;
+}
+
+bool TokenBook::follow(const QString& definition, const QString& program, const QString& holdingProgram, Source source) {
+    const Token token{definition, program, holdingProgram, {}, -1, {}, source};
+    if (m_network.isEmpty() || !valid(token))
         return false;
+    const auto known = std::find_if(m_tokens.cbegin(), m_tokens.cend(), [&](const Token& t) { return t.sameAs(token); });
+    if (known != m_tokens.cend()) {
+        if (known->source != Source::Discovered || source != Source::Typed)
+            return false;
+        m_tokens.erase(known);
+    }
     m_tokens.append(token);
     save();
     return true;
@@ -69,11 +91,13 @@ bool TokenBook::follow(const QString& definition, const QString& program, const 
 bool TokenBook::list(const Token& token) {
     if (m_network.isEmpty() || !token.listed() || !valid(token))
         return false;
+    // The replaced listing's holding program isn't the approved one any more.
     for (Token& t : m_tokens)
-        if (t.isToken(token.program, token.definition))
-            t = Token{t.definition, t.program, t.holdingProgram, {}, -1, {}};
+        if (t.listed() && t.isToken(token.program, token.definition))
+            t = Token{t.definition, t.program, t.holdingProgram, {}, -1, {}, Source::Discovered};
     m_tokens.removeIf([&](const Token& t) { return t.sameAs(token); });
     m_tokens.append(token);
+    m_tokens.last().source = Source::Approved;
     save();
     return true;
 }
@@ -89,7 +113,10 @@ bool TokenBook::valid(const Token& t) {
 QJsonObject TokenBook::toJson(const Token& t) {
     QJsonObject o{{QStringLiteral("definition"), t.definition},
                   {QStringLiteral("program"), t.program},
-                  {QStringLiteral("holdingProgram"), t.holdingProgram}};
+                  {QStringLiteral("holdingProgram"), t.holdingProgram},
+                  {QStringLiteral("source"), t.source == Source::Approved ? QStringLiteral("approved")
+                                             : t.source == Source::Typed  ? QStringLiteral("typed")
+                                                                          : QStringLiteral("discovered")}};
     if (t.listed()) {
         o.insert(QStringLiteral("symbol"), t.symbol);
         o.insert(QStringLiteral("decimals"), t.decimals);
@@ -99,9 +126,13 @@ QJsonObject TokenBook::toJson(const Token& t) {
 }
 
 TokenBook::Token TokenBook::fromJson(const QJsonObject& o) {
-    return {o.value(QStringLiteral("definition")).toString(), o.value(QStringLiteral("program")).toString(),
+    Token t{o.value(QStringLiteral("definition")).toString(), o.value(QStringLiteral("program")).toString(),
             o.value(QStringLiteral("holdingProgram")).toString(), o.value(QStringLiteral("symbol")).toString(),
             o.value(QStringLiteral("decimals")).toInt(-1), o.value(QStringLiteral("addedBy")).toString()};
+    t.source = t.listed()                                                                 ? Source::Approved
+               : o.value(QStringLiteral("source")).toString() == QLatin1String("typed") ? Source::Typed
+                                                                                          : Source::Discovered;
+    return t;
 }
 
 void TokenBook::save() const {

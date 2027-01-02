@@ -88,10 +88,12 @@ class LEZWalletBackend
     // paid, not an account, so the account it goes to is looked at first.
     // Answered by tokenRecipientFound(ticket, state, holding). state: "ready", `holding` is what to
     // pay: the account itself, or its associated holding; "create", it has none yet and
-    // createTokenHolding makes one (ask again until it is there); "other_token", it holds another
-    // token; "token", it is a mint; "private", one of this wallet's private accounts, which is never
-    // asked about; "self"; "no_program", no holding program is known, so only an account that is a
-    // holding can be paid; "gone", `from` doesn't hold the token any more; "unreadable", the
+    // createTokenHolding makes one (ask again until it is there); "unseen", it isn't on chain, so it
+    // may be somebody's private account, even one with a holding of the token already; "other_token", it is a holding of another token; "token", it
+    // is a mint; "program", it is a deployed program; "program_owned", it has a program's data and has
+    // never signed, as a pool or a vault; "private", one of this wallet's private accounts, which is
+    // never asked about; "self"; "no_program", no holding program is known, so only an account that is
+    // a holding, or has one under the sender's, can be paid; "gone", `from` doesn't hold the token any more; "unreadable", the
     // sequencer didn't answer.
     SLOT(void findTokenRecipient(int ticket, QString fromHex, QString token, QString toHex))
     SIGNAL(tokenRecipientFound(int ticket, QString state, QString holding))
@@ -208,8 +210,13 @@ class LEZWalletBackend
     PROP(QString tokenRequester READONLY)
     PROP(QString tokenPurpose READONLY)
     // What the person is asked about, once the chain has answered that the token is there; {}
-    // until then: { request, definitionAddress, symbol, decimals, name (the chain's), replaces }.
-    // `replaces` is the listing it would take the place of, {symbol, decimals, addedBy}, {} for none.
+    // until then: { request, definitionAddress, programAddress, holdingProgramAddress, symbol,
+    // decimals, addedBy, name (the chain's), replaces, others, sameSymbol }. `replaces` is the listing it would
+    // take the place of, {programAddress, holdingProgramAddress, symbol, decimals, addedBy}, {} for
+    // none; `others` has the same of each other entry with this token id, under another token program
+    // or holding program (addedBy "" for one that isn't listed, holdingProgramAddress "" for one that an
+    // account of the wallet is itself a holding of); `sameSymbol` has the same, and definitionAddress,
+    // of each token with another id that is listed by a symbol that reads the same.
     PROP(QVariantMap tokenOffered READONLY)
     // The view is about to show `request`: "" to show it, as tokenOffered has it; "checking" while
     // the chain is asked (ask again when tokenOffered changes; a token that isn't there is answered

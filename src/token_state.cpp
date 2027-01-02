@@ -1,9 +1,12 @@
 #include "token_state.h"
 
+#include <algorithm>
+
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QtEndian>
 
 #include "deposit_target.h"
@@ -16,7 +19,6 @@ namespace {
 constexpr int kIdBytes = 32;
 constexpr int kAmountBytes = 16;
 constexpr int kMaxIdText = 44;  // 32 bytes in Base58
-constexpr int kMaxSymbol = 16;
 constexpr int kMaxDecimals = 30;
 constexpr int kMaxShownName = 64;
 // token_core::TokenState's tags.
@@ -142,12 +144,30 @@ std::optional<Holding> Account::holdingUnder(const QString& program) const {
     return std::nullopt;
 }
 
+bool Account::isProgram() const {
+    return std::any_of(states.cbegin(), states.cend(), [](const ActorState& s) { return s.program == PROGRAM_LOADER; });
+}
+
+bool Account::isSomeDefinition() const {
+    return std::any_of(states.cbegin(), states.cend(), [](const ActorState& s) { return decodeDefinition(s.data).has_value(); });
+}
+
+bool Account::isSomeHolding() const {
+    return std::any_of(states.cbegin(), states.cend(), [](const ActorState& s) { return decodeHolding(s.data).has_value(); });
+}
+
+bool Account::looksProgramOwned() const {
+    return !signedOnce && std::any_of(states.cbegin(), states.cend(), [](const ActorState& s) { return !s.data.isEmpty(); });
+}
+
 Account readAccount(const QString& json) {
     Account account;
     const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
     if (!doc.isObject())
         return account;
     account.found = true;
+    const QString nonce = doc.object().value(QStringLiteral("nonce")).toString();
+    account.signedOnce = !nonce.isEmpty() && nonce != QLatin1String("0");
     for (const QJsonValue& entry : doc.object().value(QStringLiteral("actor_states")).toArray()) {
         const QString program = entry.toObject().value(QStringLiteral("program")).toString().toLower();
         if (program == QLatin1String(explorer::nativeTokenProgramHex()) || idBytes(program).isEmpty())
@@ -191,7 +211,16 @@ QByteArray ataCreateMessage(const QString& tokenProgram, const QString& owner, c
 }
 
 bool validSymbol(const QString& symbol) {
-    return !symbol.isEmpty() && symbol.size() <= kMaxSymbol && symbol == symbol.trimmed() && symbol == shownName(symbol);
+    static const QRegularExpression allowed(QStringLiteral("\\A[A-Za-z][A-Za-z0-9._-]{0,15}\\z"));
+    return allowed.match(symbol).hasMatch() && !sameSymbol(symbol, NATIVE_SYMBOL);
+}
+
+bool sameSymbol(const QString& a, const QString& b) {
+    const auto read = [](QString symbol) {
+        symbol.removeIf([](QChar c) { return c == u'-' || c == u'_' || c == u'.'; });
+        return symbol.toLower();
+    };
+    return read(a) == read(b);
 }
 
 bool validDecimals(int decimals) { return decimals >= 0 && decimals <= kMaxDecimals; }

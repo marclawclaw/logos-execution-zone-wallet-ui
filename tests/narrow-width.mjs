@@ -21,6 +21,7 @@ const WIDE_ACCOUNT = "078f358a100d571101a2626e40b85741932dab258d8961b8ab475df048
 // Tokens at their widest: a u128's 39 digits in base units, and a listed one with a long symbol.
 const TOKEN = { definition: "ab".repeat(32), definitionAddress: "WWWWWW" + "2".repeat(33) + "WWWW", program: "cd".repeat(32),
   programAddress: "WWWWWW" + "2".repeat(33) + "WWWW", holding: "ef".repeat(32), holdingProgram: "01".repeat(32),
+  holdingProgramAddress: "WWWWWW" + "2".repeat(33) + "WWWW",
   key: "k", symbol: "", name: "W".repeat(64), decimals: -1, balance: "3".repeat(39), addedBy: "" };
 const TOKENS = [TOKEN, { ...TOKEN, key: "l", symbol: "W".repeat(16), decimals: 30, addedBy: "a_module_with_a_long_name" }];
 
@@ -97,7 +98,8 @@ async function setDialogsUp(app) {
     setLabelDialog.accountId = "${"ab".repeat(32)}"; setLabelDialog.isPublic = true
     receiveDepositDialog.requesterName = "blockchain_ui"
     listTokenDialog.retarget("a_module_with_a_long_name", "${"W".repeat(64)}", "Testnet",
-      Object.assign(${JSON.stringify(TOKENS[1])}, { replaces: { symbol: "${"W".repeat(16)}", decimals: 30, addedBy: "a_module_with_a_long_name" } }))
+      Object.assign(${JSON.stringify(TOKENS[1])}, { others: ${JSON.stringify([TOKENS[1]])},
+        replaces: { symbol: "${"W".repeat(16)}", decimals: 30, addedBy: "a_module_with_a_long_name", holdingProgramAddress: "M".repeat(44) } }))
     return true })()`);
 }
 

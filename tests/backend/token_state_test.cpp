@@ -118,13 +118,15 @@ private slots:
         QVERIFY(idFromText(QString(100000, 'z')).isEmpty());
     }
 
-    void aSymbolIsShortPrintableAndTrimmed() {
-        for (const QString &good : {QStringLiteral("zXMR-1"), QStringLiteral("X"), QString(16, 'a'), QStringLiteral("€ uro")})
+    void aSymbolIsAShortAsciiWord() {
+        for (const QString &good : {QStringLiteral("zXMR-1"), QStringLiteral("X"), QString(16, 'a'), QStringLiteral("a.B_9-")})
             QVERIFY2(validSymbol(good), qPrintable(good));
         for (const QString &bad : {QString(), QString(17, 'a'), QStringLiteral(" X"), QStringLiteral("X "),
                                    QStringLiteral("a\nb"), QStringLiteral("a\u202eb"), QStringLiteral("a\u200bb"),
-                                   QStringLiteral("a  b")})
+                                   QStringLiteral("a  b"), QStringLiteral("€uro"), QStringLiteral("_X")})
             QVERIFY2(!validSymbol(bad), qPrintable(bad));
+        QVERIFY(sameSymbol(QStringLiteral("zXMR-1"), QStringLiteral("ZX.MR_1")));
+        QVERIFY(!sameSymbol(QStringLiteral("zXMR-1"), QStringLiteral("zXMR-2")));
         QVERIFY(validDecimals(0) && validDecimals(30));
         QVERIFY(!validDecimals(-1) && !validDecimals(31));
     }

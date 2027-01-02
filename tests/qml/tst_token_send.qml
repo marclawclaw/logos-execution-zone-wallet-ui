@@ -230,6 +230,13 @@ Item {
             compare(sends.signalArguments[0][4], true)
         }
 
+        function test_assets_of_one_id_read_differently() {
+            const program = { key: "m", programAddress: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin" }
+            main.tokens = [host.listed, host.token(program)]
+            pick("m")
+            compare(item("lezSendAsset").displayText, "3J98t1…Nz5o  ·  program 9xQeWv…VFin  ·  Unverified")
+        }
+
         function test_overspend_is_of_the_token_and_the_fee_of_the_native() {
             pick("l")
             fillIn("1.500000000001")
