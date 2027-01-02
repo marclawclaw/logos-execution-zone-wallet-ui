@@ -170,6 +170,8 @@ Item {
             dialog.token = Object.assign({}, host.offered, { others: [other] })
             const warning = text("listTokenOther").text
             verify(warning.includes("token program 3J98t1…Nz5o, holding program CvZx4r…GMeQ, listed as zXMR by other_ui."), warning)
+            dialog.token = Object.assign({}, host.offered, { others: [Object.assign({}, other, { addedBy: "", holdingProgramAddress: "" })] })
+            verify(text("listTokenOther").text.includes("token program 3J98t1…Nz5o, held by one of your accounts itself."))
         }
 
         function test_it_warns_when_the_holder_would_change() {

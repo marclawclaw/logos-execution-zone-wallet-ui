@@ -251,7 +251,8 @@ void TokenHoldings::readName(const QString& program, const QString& definition, 
 namespace {
 QVariantMap described(const TokenBook::Token& t) {
     return {{QStringLiteral("programAddress"), explorer::accountHexToBase58(t.program)},
-            {QStringLiteral("holdingProgramAddress"), explorer::accountHexToBase58(t.holdingProgram)},
+            {QStringLiteral("holdingProgramAddress"),
+             t.holdingProgram.isEmpty() ? QString() : explorer::accountHexToBase58(t.holdingProgram)},
             {QStringLiteral("symbol"), t.symbol},
             {QStringLiteral("decimals"), t.decimals},
             {QStringLiteral("addedBy"), t.addedBy}};
@@ -314,6 +315,20 @@ QVariantMap TokenHoldings::offer(const TokenBook::Token& token, const QString& n
     for (const TokenBook::Token& other : m_book->others(token))
         if (!listed || !other.sameAs(*listed))
             others.append(described(other));
+    // A token that an account itself is a holding of needn't be in the book.
+    for (const QString& account : m_accounts->publicAccountIds()) {
+        for (const QVariant& entry : m_accounts->tokensOf(account)) {
+            const QVariantMap held = entry.toMap();
+            const QString program = held.value(QStringLiteral("program")).toString();
+            if (held.value(QStringLiteral("definition")).toString() != token.definition || program == token.program)
+                continue;
+            const QString address = explorer::accountHexToBase58(program);
+            if (std::none_of(others.cbegin(), others.cend(), [&](const QVariant& other) {
+                    return other.toMap().value(QStringLiteral("programAddress")).toString() == address;
+                }))
+                others.append(described({token.definition, program, {}}));
+        }
+    }
     QVariantMap offered = described(token);
     offered.insert(QStringLiteral("definitionAddress"), explorer::accountHexToBase58(token.definition));
     offered.insert(QStringLiteral("name"), name);

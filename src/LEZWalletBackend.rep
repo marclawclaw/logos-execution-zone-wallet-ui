@@ -211,7 +211,8 @@ class LEZWalletBackend
     // decimals, addedBy, name (the chain's), replaces, others }. `replaces` is the listing it would
     // take the place of, {programAddress, holdingProgramAddress, symbol, decimals, addedBy}, {} for
     // none; `others` has the same of each other entry with this token id, under another token program
-    // or holding program (addedBy "" for one that isn't listed).
+    // or holding program (addedBy "" for one that isn't listed, holdingProgramAddress "" for one that an
+    // account of the wallet is itself a holding of).
     PROP(QVariantMap tokenOffered READONLY)
     // The view is about to show `request`: "" to show it, as tokenOffered has it; "checking" while
     // the chain is asked (ask again when tokenOffered changes; a token that isn't there is answered

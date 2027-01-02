@@ -139,8 +139,11 @@ RequestDialog {
             Warning {
                 required property var modelData
                 objectName: "listTokenOther"
-                text: qsTr("This token id is in your wallet already under other programs: token program %1, holding program %2%3. Another program can copy a token's id and name.")
-                          .arg(Format.shortenMiddle(modelData.programAddress)).arg(Format.shortenMiddle(modelData.holdingProgramAddress))
+                text: qsTr("This token id is in your wallet already under other programs: token program %1, %2%3. Another program can copy a token's id and name.")
+                          .arg(Format.shortenMiddle(modelData.programAddress))
+                          .arg(modelData.holdingProgramAddress.length > 0
+                               ? qsTr("holding program %1").arg(Format.shortenMiddle(modelData.holdingProgramAddress))
+                               : qsTr("held by one of your accounts itself"))
                           .arg(modelData.addedBy.length > 0 ? qsTr(", listed as %1 by %2").arg(modelData.symbol).arg(modelData.addedBy) : "")
             }
         }

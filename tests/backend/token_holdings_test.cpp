@@ -603,6 +603,23 @@ private slots:
         QCOMPARE(tokens->offer(moved, QString())["others"].toList().size(), 2);
     }
 
+    void anOfferNamesATokenThatAnAccountItselfHolds() {
+        mint();
+        lez().accounts[kOwner] = account({state(kToken, holdingData(kMint))});
+        readAll();
+        QVERIFY(book->tokens().isEmpty());
+        TokenBook::Token fake = listing();
+        fake.program = id("d8");
+        const QVariantList others = tokens->offer(fake, QString())["others"].toList();
+        QCOMPARE(others.size(), 1);
+        QCOMPARE(others.first().toMap()["programAddress"].toString(), explorer::accountHexToBase58(kToken));
+        QCOMPARE(others.first().toMap()["holdingProgramAddress"].toString(), QString());
+        QVERIFY(tokens->offer(listing(), QString())["others"].toList().isEmpty());  // the same token
+        // Named once when the book has it too.
+        QVERIFY(book->follow(kMint, kToken, kAta, TokenBook::Source::Typed));
+        QCOMPARE(tokens->offer(fake, QString())["others"].toList().size(), 1);
+    }
+
     // ---- sent ----
 
     void theRecipientsAssociatedHoldingIsPaid() {
