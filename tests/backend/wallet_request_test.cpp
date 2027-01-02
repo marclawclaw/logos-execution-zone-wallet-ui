@@ -86,7 +86,13 @@ private slots:
         row("a symbol with space around it", "symbol", " zXMR");
         row("the native token's symbol", "symbol", "TestToken");
         row("the native token's symbol in another case", "symbol", "TESTTOKEN");
+        row("the native token's symbol with punctuation", "symbol", "Test.Token-");
         row("a symbol that starts with a digit", "symbol", "1zXMR");
+        row("a symbol that starts with punctuation", "symbol", "-zXMR");
+        row("a symbol with a space in it", "symbol", "z XMR");
+        row("a symbol with a sign in it", "symbol", "zXMR$");
+        row("a symbol with another alphabet's letter", "symbol", QString::fromUtf8("z\u0425MR"));
+        row("a symbol with a line break after it", "symbol", "zXMR\n");
         row("decimals as text", "decimals", "12");
         row("half a decimal", "decimals", 12.5);
         row("31 decimals", "decimals", 31);

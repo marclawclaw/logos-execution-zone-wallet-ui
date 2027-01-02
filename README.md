@@ -204,11 +204,12 @@ Never how many accounts there are.
 the decimals that the chain doesn't record: `{purpose, token: {schema: "lez.token.v1", chain:
 "lez:<network>", definition, program, holdingProgram, symbol, decimals}, expiresAt?}`. The three ids
 are 64 hex digits: the token (its mint), the token program it lives under, and the ATA program that
-keeps people's holdings of it. `symbol` has 1 to 16 printable characters, doesn't start with a digit
-and isn't the native token's in any case, `decimals` is 0 to 30, `expiresAt` is in seconds. It waits
-like the two above, and the chain is matched as for `lez.accounts.select`. The person sees who asks,
-the symbol, the decimals, the whole token id, both programs, the name on chain and, when the token
-is listed already, what this replaces. `ok` is `{state: "done"}`.
+keeps people's holdings of it. `symbol` is a letter and up to 15 more letters, digits, `-`, `_` or
+`.`, all ASCII, and doesn't read as the native token's, `decimals` is 0 to 30, `expiresAt` is in
+seconds. It waits like the two above, and the chain is matched as for `lez.accounts.select`. The
+person sees who asks, the symbol, the decimals, the whole token id, both programs, the name on chain
+and, when the token is listed already, what this replaces. A warning names any other token with that
+id or symbol. `ok` is `{state: "done"}`.
 
 - a token listed already with the same values is answered `ok` without asking;
 - `bad_request` for what doesn't parse; `failed` for a chain that isn't the wallet's network, and

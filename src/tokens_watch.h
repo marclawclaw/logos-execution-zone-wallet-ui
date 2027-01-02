@@ -13,9 +13,9 @@
 //   params  { purpose, token: { schema: "lez.token.v1", chain: "lez:<network>", definition,
 //             program, holdingProgram, symbol, decimals }, expiresAt? }
 //           definition (the mint), program (its token program) and holdingProgram (the program
-//           that derives people's holdings of it) are 64 hex characters, symbol is 1 to 16
-//           printable characters, not the native token's symbol and not starting with a digit,
-//           decimals 0 to 30, expiresAt seconds since the epoch
+//           that derives people's holdings of it) are 64 hex characters, symbol is a letter
+//           and up to 15 more ASCII letters, digits, "-", "_" or ".", and doesn't read as the native
+//           token's, decimals 0 to 30, expiresAt seconds since the epoch
 //   result  { state: "done" }
 //
 // Errors: bad_request (a value that doesn't parse), failed (another chain than the wallet's, or no

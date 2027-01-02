@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QtEndian>
 
 #include "deposit_target.h"
@@ -18,7 +19,6 @@ namespace {
 constexpr int kIdBytes = 32;
 constexpr int kAmountBytes = 16;
 constexpr int kMaxIdText = 44;  // 32 bytes in Base58
-constexpr int kMaxSymbol = 16;
 constexpr int kMaxDecimals = 30;
 constexpr int kMaxShownName = 64;
 // token_core::TokenState's tags.
@@ -211,8 +211,16 @@ QByteArray ataCreateMessage(const QString& tokenProgram, const QString& owner, c
 }
 
 bool validSymbol(const QString& symbol) {
-    return !symbol.isEmpty() && symbol.size() <= kMaxSymbol && symbol == symbol.trimmed() && symbol == shownName(symbol)
-           && !symbol.front().isDigit() && symbol.compare(NATIVE_SYMBOL, Qt::CaseInsensitive) != 0;
+    static const QRegularExpression allowed(QStringLiteral("\\A[A-Za-z][A-Za-z0-9._-]{0,15}\\z"));
+    return allowed.match(symbol).hasMatch() && !sameSymbol(symbol, NATIVE_SYMBOL);
+}
+
+bool sameSymbol(const QString& a, const QString& b) {
+    const auto read = [](QString symbol) {
+        symbol.removeIf([](QChar c) { return c == u'-' || c == u'_' || c == u'.'; });
+        return symbol.toLower();
+    };
+    return read(a) == read(b);
 }
 
 bool validDecimals(int decimals) { return decimals >= 0 && decimals <= kMaxDecimals; }

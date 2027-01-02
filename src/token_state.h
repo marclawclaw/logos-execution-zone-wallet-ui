@@ -79,9 +79,12 @@ QByteArray ataCreateMessage(const QString& tokenProgram, const QString& owner, c
 // The native token's name, as src/qml/Units.js has it.
 inline const QString NATIVE_SYMBOL = QStringLiteral("TestToken");
 
-// A symbol an app may give a token: 1 to 16 printable characters, trimmed. Not the native token's,
-// in any case, and not one that starts with a digit: it would read as part of the amount.
+// A symbol an app may give a token: a letter, then up to 15 of letters, digits, "-", "_" and ".", all
+// ASCII. One that started with a digit would read as part of the amount. None that reads as the
+// native token's.
 bool validSymbol(const QString& symbol);
+// Whether two symbols are the same but for case, "-", "_" and ".".
+bool sameSymbol(const QString& a, const QString& b);
 bool validDecimals(int decimals);
 
 // A name from the chain, fit to show on one line: no control, format or line-breaking characters,

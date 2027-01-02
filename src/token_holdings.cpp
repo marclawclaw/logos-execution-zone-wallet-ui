@@ -329,11 +329,20 @@ QVariantMap TokenHoldings::offer(const TokenBook::Token& token, const QString& n
                 others.append(described({token.definition, program, {}}));
         }
     }
+    QVariantList sameSymbol;
+    for (const TokenBook::Token& t : m_book->tokens()) {
+        if (!t.listed() || t.definition == token.definition || !token_state::sameSymbol(t.symbol, token.symbol))
+            continue;
+        QVariantMap other = described(t);
+        other.insert(QStringLiteral("definitionAddress"), explorer::accountHexToBase58(t.definition));
+        sameSymbol.append(other);
+    }
     QVariantMap offered = described(token);
     offered.insert(QStringLiteral("definitionAddress"), explorer::accountHexToBase58(token.definition));
     offered.insert(QStringLiteral("name"), name);
     offered.insert(QStringLiteral("replaces"), listed ? described(*listed) : QVariantMap());
     offered.insert(QStringLiteral("others"), others);
+    offered.insert(QStringLiteral("sameSymbol"), sameSymbol);
     return offered;
 }
 

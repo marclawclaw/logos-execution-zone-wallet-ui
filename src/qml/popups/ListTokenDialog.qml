@@ -147,6 +147,15 @@ RequestDialog {
                           .arg(modelData.addedBy.length > 0 ? qsTr(", listed as %1 by %2").arg(modelData.symbol).arg(modelData.addedBy) : "")
             }
         }
+        Repeater {
+            model: root.token.sameSymbol ?? []
+            Warning {
+                required property var modelData
+                objectName: "listTokenSameSymbol"
+                text: qsTr("Another token is listed as %1 already, by %2. Its token id is %3.")
+                          .arg(modelData.symbol).arg(modelData.addedBy).arg(Format.shortenMiddle(modelData.definitionAddress))
+            }
+        }
         LogosText {
             Layout.fillWidth: true
             visible: root.errorText.length > 0

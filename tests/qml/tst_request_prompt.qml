@@ -174,6 +174,14 @@ Item {
             verify(text("listTokenOther").text.includes("token program 3J98t1…Nz5o, held by one of your accounts itself."))
         }
 
+        function test_it_warns_of_another_token_with_the_symbol() {
+            open("t1")
+            compare(text("listTokenSameSymbol"), null)
+            dialog.token = Object.assign({}, host.offered, { sameSymbol: [{ symbol: "ZXMR1", addedBy: "other_ui",
+                definitionAddress: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin" }] })
+            compare(text("listTokenSameSymbol").text, "Another token is listed as ZXMR1 already, by other_ui. Its token id is 9xQeWv…VFin.")
+        }
+
         function test_it_warns_when_the_holder_would_change() {
             open("t1")
             const now = { symbol: "zXMR-1", decimals: 12, addedBy: "zxmr_ui", holdingProgramAddress: host.offered.holdingProgramAddress }

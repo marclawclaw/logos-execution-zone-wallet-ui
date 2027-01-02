@@ -603,6 +603,18 @@ private slots:
         QCOMPARE(tokens->offer(moved, QString())["others"].toList().size(), 2);
     }
 
+    void anOfferNamesAnotherTokenListedByItsSymbol() {
+        TokenBook::Token other = listing(QStringLiteral("ZX.MR_1"));
+        other.definition = id("23");
+        QVERIFY(book->list(other));
+        const QVariantList same = tokens->offer(listing(), QString())["sameSymbol"].toList();
+        QCOMPARE(same.size(), 1);
+        QCOMPARE(same.first().toMap()["symbol"].toString(), QStringLiteral("ZX.MR_1"));
+        QCOMPARE(same.first().toMap()["definitionAddress"].toString(), explorer::accountHexToBase58(id("23")));
+        QVERIFY(tokens->offer(listing(QStringLiteral("zXMR-2")), QString())["sameSymbol"].toList().isEmpty());
+        QVERIFY(tokens->offer(other, QString())["sameSymbol"].toList().isEmpty());  // itself
+    }
+
     void anOfferNamesATokenThatAnAccountItselfHolds() {
         mint();
         lez().accounts[kOwner] = account({state(kToken, holdingData(kMint))});
