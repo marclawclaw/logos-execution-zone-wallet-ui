@@ -6,30 +6,26 @@
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
-#include <QRegularExpression>
 #include <QSet>
-#include <QStringList>
 
 #include "deposit_target.h"
+#include "wallet_request.h"
 
 namespace accounts_select {
+
+using wallet_request::Check;
 
 namespace {
 
 const QString kIntent = QStringLiteral("lez.accounts.select");
 const QString kSchema = QStringLiteral("lez.accounts.v1");
-constexpr int kMaxPurpose = 256;
 constexpr int kMaxRefs = 8;
 constexpr int kMaxRefLength = 128;
 // The integers a JSON number may be: +-(2^53-1), as the host's plain data allows.
 constexpr double kMaxInteger = 9007199254740991.0;
 
-Parsed refuse(const QString& error, const QString& why) {
-    Parsed p;
-    p.error = error;
-    p.why = why;
-    return p;
-}
+Parsed refuse(const QString& error, const QString& why) { return {{}, error, why}; }
+Parsed refuse(const wallet_request::Refusal& r) { return refuse(r.error, r.why); }
 Parsed badRequest(const QString& why) { return refuse(QStringLiteral("bad_request"), why); }
 
 // One CBOR head: the major type (0 to 7) and its argument, in the shortest form.
@@ -113,8 +109,6 @@ bool encode(QByteArray& out, const QJsonValue& v) {
     return false;
 }
 
-bool isNumber(const QJsonValue& v) { return v.type() == QJsonValue::Double && std::isfinite(v.toDouble()); }
-
 }  // namespace
 
 QString intent() { return kIntent; }
@@ -138,23 +132,6 @@ QString effectDigest(const QString& intentName, const QJsonObject& effect) {
     return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
 }
 
-bool servesChain(const QString& chain, const QString& networkKey) {
-    QStringList names;
-    if (networkKey == QLatin1String("testnet") || networkKey == QLatin1String("devnet")
-        || networkKey == QLatin1String("custom"))
-        names << networkKey;
-    else if (networkKey == QLatin1String("local"))
-        names << QStringLiteral("local") << QStringLiteral("regtest");
-    for (const QString& name : names)
-        if (chain == QLatin1String("lez:") + name)
-            return true;
-    return false;
-}
-
-bool expired(const Request& request, qint64 nowSecs) {
-    return request.expiresAt > 0 && nowSecs >= request.expiresAt;
-}
-
 Parsed parse(const QString& paramsJson, qint64 nowSecs) {
     QJsonParseError parseError;
     const QJsonDocument doc = QJsonDocument::fromJson(paramsJson.toUtf8(), &parseError);
@@ -163,10 +140,8 @@ Parsed parse(const QString& paramsJson, qint64 nowSecs) {
     const QJsonObject params = doc.object();
 
     Request r;
-    const QJsonValue purpose = params.value(QStringLiteral("purpose"));
-    if (!purpose.isString() || purpose.toString().trimmed().isEmpty() || purpose.toString().size() > kMaxPurpose)
-        return badRequest(QStringLiteral("purpose is not a text of 1 to 256 characters"));
-    r.purpose = purpose.toString().trimmed();
+    if (const Check bad = wallet_request::readPurpose(params, r.purpose))
+        return refuse(*bad);
 
     if (!params.value(QStringLiteral("effect")).isObject())
         return badRequest(QStringLiteral("effect is not an object"));
@@ -174,11 +149,8 @@ Parsed parse(const QString& paramsJson, qint64 nowSecs) {
     if (r.effect.value(QStringLiteral("schema")).toString() != kSchema)
         return badRequest(QStringLiteral("effect.schema is not lez.accounts.v1"));
 
-    static const QRegularExpression chainForm(QStringLiteral("^lez:[-_a-zA-Z0-9]{1,32}$"));
-    const QJsonValue chain = r.effect.value(QStringLiteral("chain"));
-    if (!chain.isString() || !chainForm.match(chain.toString()).hasMatch())
-        return badRequest(QStringLiteral("effect.chain is not lez:<reference>"));
-    r.chain = chain.toString();
+    if (const Check bad = wallet_request::readChain(r.effect.value(QStringLiteral("chain")), QStringLiteral("effect.chain"), r.chain))
+        return refuse(*bad);
 
     bool publicKind = true;
     if (r.effect.contains(QStringLiteral("kinds"))) {
@@ -217,15 +189,8 @@ Parsed parse(const QString& paramsJson, qint64 nowSecs) {
                 return badRequest(QStringLiteral("a ref is not a text of 1 to 128 characters"));
         r.refs = refs.toArray();
     }
-    if (params.contains(QStringLiteral("expiresAt"))) {
-        const QJsonValue at = params.value(QStringLiteral("expiresAt"));
-        if (!isNumber(at) || at.toDouble() < 0)
-            return badRequest(QStringLiteral("expiresAt is not a time in seconds"));
-        // 0 is the epoch itself: long past.
-        if (at.toDouble() < 1)
-            return refuse(QStringLiteral("cancelled"), QStringLiteral("expiresAt has passed"));
-        r.expiresAt = static_cast<qint64>(at.toDouble());
-    }
+    if (const Check bad = wallet_request::readExpiry(params, r.expiresAt))
+        return refuse(*bad);
 
     r.digest = effectDigest(kIntent, r.effect);
     if (r.digest.isEmpty())
@@ -251,8 +216,8 @@ Parsed parse(const QString& paramsJson, qint64 nowSecs) {
 
     Parsed p;
     p.request = r;
-    if (expired(r, nowSecs))
-        return refuse(QStringLiteral("cancelled"), QStringLiteral("expiresAt has passed"));
+    if (wallet_request::expired(r.expiresAt, nowSecs))
+        return refuse(wallet_request::pastExpiry());
     return p;
 }
 

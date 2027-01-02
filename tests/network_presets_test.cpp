@@ -62,6 +62,25 @@ static void badIndexerIsDropped() {
     CHECK(problems.size() == 2);
 }
 
+// A wrong ATA program would send a person's tokens nowhere they can find: dropped, and said.
+static void ataProgramIsOptional() {
+    const auto withAta = [](const QString& ata) {
+        QJsonObject testnet = net("https://t", kChannel, "", "");
+        testnet.insert(QStringLiteral("ata_program"), ata);
+        return metadataWith(testnet, net("http://d", kChannel, "", ""));
+    };
+    QStringList problems;
+    const NetworkPresets p = readNetworkPresets(withAta("CvZx4rWpfZ4hFsoUxsDNzH7ZN9R4xX8hgzdyegMoGMeQ"), problems);
+    CHECK_EQ(p.testnet.ataProgram, QStringLiteral("b1299858809b9be2983f9bb716da31c376bcc5057fb3b6ff22a30ea6e79a5541"));
+    CHECK_EQ(p.devnet.ataProgram, QString());
+    CHECK(problems.isEmpty());
+    for (const QString& bad : {QStringLiteral("CvZx"), QStringLiteral("0OIl"), QString(64, QLatin1Char('a'))}) {
+        problems.clear();
+        CHECK_EQ(readNetworkPresets(withAta(bad), problems).testnet.ataProgram, QString());
+        CHECK(problems.size() == 1 && problems.first().startsWith(QStringLiteral("lez_networks.testnet.ata_program")));
+    }
+}
+
 static void missingNetworks() {
     QStringList problems;
     const NetworkPresets p = readNetworkPresets(QJsonObject{}, problems);
@@ -85,6 +104,7 @@ static void shippedMetadata(const char* path) {
         std::fprintf(stderr, "FAIL metadata.json: %s\n", qPrintable(problem));
     CHECK(problems.isEmpty());
     CHECK(!p.testnet.sequencer.isEmpty() && !p.testnet.channelId.isEmpty());
+    CHECK(!p.testnet.ataProgram.isEmpty());
     CHECK(!p.devnet.sequencer.isEmpty() && !p.devnet.channelId.isEmpty());
 }
 
@@ -92,6 +112,7 @@ int main(int argc, char** argv) {
     wellFormed();
     malformedChannelNamesNone();
     badIndexerIsDropped();
+    ataProgramIsOptional();
     missingNetworks();
     shippedMetadata(argc > 1 ? argv[1] : "metadata.json");
     if (failures) {

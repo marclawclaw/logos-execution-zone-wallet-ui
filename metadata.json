@@ -21,7 +21,8 @@
       "sequencer": "https://testnet.lez.logos.co",
       "channel_id": "0404040404040404040404040404040404040404040404040404040404040404",
       "indexer": "",
-      "chain_id": "0.3.1"
+      "chain_id": "0.3.1",
+      "ata_program": "CvZx4rWpfZ4hFsoUxsDNzH7ZN9R4xX8hgzdyegMoGMeQ"
     },
     "devnet": {
       "sequencer": "http://46.225.45.199:3040",
@@ -55,6 +56,14 @@
        {"name": "module", "type": "string", "required": true},
        {"name": "account", "type": "string", "required": true},
        {"name": "expiresAt", "required": true}
+     ]},
+    {"intent": "lez.tokens.watch",
+     "params": [
+       {"name": "purpose", "type": "string", "required": true},
+       {"name": "token", "type": "object", "required": true}
+     ],
+     "result": [
+       {"name": "state", "type": "string", "required": true}
      ]}
   ],
   "uses": [

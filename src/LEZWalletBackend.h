@@ -16,6 +16,9 @@
 #include "network_presets.h"
 #include "lez_automation.h"
 #include "lez_intents.h"
+#include "token_book.h"
+#include "token_holdings.h"
+#include "token_send.h"
 
 class LogosAPI;
 struct LogosModules;
@@ -40,8 +43,8 @@ public:
     void onContextReady() override;
 
     /// intents_module's delivery, through the generated glue, which takes it from intents_module
-    /// only: lez.choose_deposit_account, lez.accounts.select and lez.accounts.automate, which wait for
-    /// the person (depositRequest, selectRequest, automateRequest). LezIntents keeps them.
+    /// only: lez.choose_deposit_account, lez.accounts.select, lez.accounts.automate and lez.tokens.watch,
+    /// which wait for the person (depositRequest, selectRequest, automateRequest, tokenRequest). LezIntents keeps them.
     QString deliver(const QString& dispatch, const QString& intent, const QString& paramsJson,
                     const QString& requester);
 
@@ -75,6 +78,10 @@ public slots:
     void copyToClipboard(QString text) override;
     bool checkLabelAvailable(QString label) override;
     QString addLabel(QString label, QString accountIdHex, bool isPublic) override;
+    void addToken(int ticket, QString mint, QString holdingProgram) override;
+    void findTokenRecipient(int ticket, QString fromHex, QString token, QString toHex) override;
+    QString transferToken(QString fromHex, QString token, QString toHoldingHex, QString amount, QString feeParamsJson, bool dryRun) override;
+    QString createTokenHolding(QString fromHex, QString token, QString ownerHex, QString feeParamsJson, bool dryRun) override;
 
     // Explorer tab: forwarded to m_explorer, answered by its signals.
     void explorerApplyConfigJson(QString json) override;
@@ -95,6 +102,9 @@ public slots:
     void declineAutomateRequest(QString request) override;
     void revokeAutomation(QString id) override;
     void dismissAutomation(QString id) override;
+    QString presentTokenRequest(QString request) override;
+    QString answerTokenRequest(QString request) override;
+    void declineTokenRequest(QString request) override;
     void askBridge(QString accountIdHex, QString label) override;
     void askReceiveAddress() override;
     void askOpenBlockchainApp() override;
@@ -154,6 +164,11 @@ private:
     LEZWalletAccountModel* m_accountModel;
     LEZAccountFilterModel* m_filteredAccountModel;
     LEZAccountFilterModel* m_privateAccountModel;
+
+    // The tokens under each public account (the model's `tokens` role).
+    TokenBook m_tokenBook;
+    TokenHoldings* m_tokens = nullptr;
+    TokenSend* m_tokenSend = nullptr;
 
     // modules() and its LogosAPI, once the context is ready. The raw calls
     // (unbounded proofs) go through that same LogosAPI.

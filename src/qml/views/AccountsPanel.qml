@@ -147,6 +147,7 @@ Item {
                 isPublic: model.isPublic ?? card.isPublic
                 keysJson: model.keysJson ?? ""
                 hotGrants: Automation.hot(root.automationGrants, accountId)
+                tokens: model.tokens ?? []
                 onLabelRequested: (id, pub) => root.labelRequested(id, pub)
                 onViewInExplorerRequested: (id) => root.viewAccountInExplorerRequested(id)
                 onOpened: root.accountOpened(accountId)

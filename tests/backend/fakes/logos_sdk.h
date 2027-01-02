@@ -149,6 +149,11 @@ public:
     QStringList holdCalls;
     QList<std::function<void()>> held;
     std::string stopCallError; // stop_sequencer's call fails (no answer from lez_core)
+    // get_account_public: the chain's accounts by hex id ("" for the others), every id asked
+    // about, and whether the calls themselves fail.
+    QHash<QString, QString> accounts;
+    QStringList accountReads;
+    std::string accountCallError;
     void release() {
         const auto h = held;
         held.clear();
@@ -195,6 +200,36 @@ public:
     void getAccountAsync(const QString &, std::function<void(QString)> cb) { answer("getAccount", cb, QString()); }
     void getTransactionsByAccountAsync(const QString &, const QString &, const QString &, std::function<void(QString)> cb) {
         answer("getTransactionsByAccount", cb, QString());
+    }
+
+    void get_account_publicAsyncResult(const QString &id, std::function<void(logos::AsyncResult<QString>)> cb, Timeout = Timeout()) {
+        accountReads << id;
+        logos::AsyncResult<QString> res;
+        res.error.code = accountCallError;
+        if (res.ok()) res.value = accounts.value(id);
+        answer("get_account_public", cb, res);
+    }
+
+    // Every public transaction sent or simulated; `sendCallError` fails the call itself.
+    struct Sent {
+        QStringList accounts;
+        qulonglong root = 0;
+        QList<bool> signers;
+        QByteArray message;
+        QString payer;
+        QStringList programs;
+        QString feeParams;
+        bool dryRun = false;
+    };
+    QList<Sent> sent;
+    std::string sendCallError;
+    QString send_generic_public_transaction(const QStringList &accountIds, qulonglong root, const QList<bool> &signers,
+                                            QByteArray message, const QString &payer, const QStringList &programs,
+                                            const QString &feeParams, bool dryRun, logos::CallError *err = nullptr,
+                                            Timeout = Timeout()) {
+        sent << Sent{accountIds, root, signers, message, payer, programs, feeParams, dryRun};
+        if (err) err->code = sendCallError;
+        return sendCallError.empty() ? QStringLiteral(R"({"success":true,"tx_hash":"ab"})") : QString();
     }
 
 private:

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 import Logos.Theme
@@ -15,11 +14,9 @@ import "../Format.js" as Format
 // address and its name here; the app learns nothing about the others, not even how many there
 // are. Nothing is chosen until the person picks: Choose stays off until one is (with count
 // "many", at least one).
-LogosDialog {
+RequestDialog {
     id: root
 
-    // Set by the parent right before open().
-    property string requesterName: ""
     // The requester's own words, shown as its.
     property string purpose: ""
     // The network the request names, as the wallet calls it.
@@ -27,25 +24,10 @@ LogosDialog {
     // count: "many": any number, at least one. Otherwise exactly one.
     property bool many: false
     property var publicAccountModel: null
-    // While the parent builds the answer.
-    property bool busy: false
-    property string errorText: ""
     // The ids (hex) picked, in the order they were picked.
     property var chosen: []
 
     signal accountsChosen(string accountIdsJson)
-    signal declined()
-
-    // Set when the dialog closes because an answer was sent, so closing doesn't also decline.
-    property bool answered: false
-    // From the start of the close to its end: the slide out of a sheet, the fade of a dialog.
-    property bool closing: false
-
-    function finish() {
-        root.answered = true
-        root.busy = false
-        root.close()
-    }
 
     // A newer request took this dialog's place while it was open: it answers that one now. What
     // was picked for the older one is dropped, so an account picked for one app never answers another.
@@ -58,11 +40,6 @@ LogosDialog {
         listBar.reset()
         root.busy = false
         root.errorText = ""
-    }
-
-    function fail(message) {
-        root.busy = false
-        root.errorText = message
     }
 
     function isChosen(accountId) {
@@ -82,35 +59,14 @@ LogosDialog {
 
     readonly property int accountCount: rows.count
 
-    modal: true
-    dim: true
-    closePolicy: root.busy ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
-    anchors.centerIn: parent
-    // Centred by the app, LogosDialog doesn't limit its height: a long list would push Choose out of
-    // the window. Left to centre itself, it opens off screen after a phone's sheet (Basecamp 0.4.1).
-    height: parent ? Math.min(implicitHeight, parent.height - 2 * Theme.pageMargin(parent.width)) : implicitHeight
-    preferredWidth: 440
     title: root.requesterName.length > 0
            ? qsTr("Choose an account for %1").arg(root.requesterName)
            : qsTr("Choose an account")
 
     onAboutToShow: {
-        root.answered = false
-        root.closing = false
-        root.busy = false
-        root.errorText = ""
         root.chosen = []
         listBar.reset()
     }
-    // Declined as the close starts (Cancel, Esc, a press outside, a phone's drag), not once it has
-    // finished: a newer request that comes meanwhile is not the one declined.
-    onAboutToHide: {
-        root.closing = true
-        if (root.answered) return
-        root.answered = true
-        root.declined()
-    }
-    onClosed: root.closing = false
 
     body: ColumnLayout {
         objectName: "selectAccountDialog"

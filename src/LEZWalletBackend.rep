@@ -73,6 +73,34 @@ class LEZWalletBackend
     SLOT(bool checkLabelAvailable(QString label))
     SLOT(QString addLabel(QString label, QString accountIdHex, bool isPublic))
 
+    // ---- Tokens: what each public account holds besides the native one is the account model's
+    // `tokens` role (TokenHoldings), read on the balances' cadence ----
+    // Look for a token by its mint id (Base58 or hex) under every public account from now on.
+    // `holdingProgram`: the program that keeps people's holdings of it, "" for the network's own.
+    // Answered by tokenAdded(ticket, code). code: "" added; "known" it was there already;
+    // "bad_mint" and "bad_program" not an id; "missing" no such account, or the sequencer didn't
+    // answer; "not_token" the account isn't a mint; "need_program" no holding program is known for
+    // this network, so it has to be given.
+    SLOT(void addToken(int ticket, QString mint, QString holdingProgram))
+    SIGNAL(tokenAdded(int ticket, QString code))
+
+    // Sending one: `token` is the key of an entry in `from`'s `tokens`. A holding of the token is
+    // paid, not an account, so the account it goes to is looked at first.
+    // Answered by tokenRecipientFound(ticket, state, holding). state: "ready", `holding` is what to
+    // pay: the account itself, or its associated holding; "create", it has none yet and
+    // createTokenHolding makes one (ask again until it is there); "unseen", it isn't on chain, so it
+    // may be somebody's private account, even one with a holding of the token already; "other_token", it is a holding of another token; "token", it
+    // is a mint; "program", it is a deployed program; "program_owned", it has a program's data and has
+    // never signed, as a pool or a vault; "private", one of this wallet's private accounts, which is
+    // never asked about; "self"; "no_program", no holding program is known, so only an account that is
+    // a holding, or has one under the sender's, can be paid; "bad_address", `to` is no address; "gone", `from` doesn't hold the token any more; "unreadable", the
+    // sequencer didn't answer.
+    SLOT(void findTokenRecipient(int ticket, QString fromHex, QString token, QString toHex))
+    SIGNAL(tokenRecipientFound(int ticket, QString state, QString holding))
+    // `amount` in the token's base units. Answered as the sends above; `fromHex` pays the fee.
+    SLOT(QString transferToken(QString fromHex, QString token, QString toHoldingHex, QString amount, QString feeParamsJson, bool dryRun))
+    SLOT(QString createTokenHolding(QString fromHex, QString token, QString ownerHex, QString feeParamsJson, bool dryRun))
+
     // ---- Explorer (the LEZ app's Explorer tab; logic in explorer/ExplorerService) ----
     // Nothing here waits: a read is a void slot, answered later by a signal or a PROP.
     //
@@ -202,6 +230,29 @@ class LEZWalletBackend
     PROP(QString automationProblem READONLY)
     SLOT(void revokeAutomation(QString id))
     SLOT(void dismissAutomation(QString id))
+
+    // A lez.tokens.watch request waiting for the person, as above: another app asks to list a token,
+    // so the wallet shows its symbol and decimals, which the chain doesn't have.
+    PROP(QString tokenRequest READONLY)
+    PROP(QString tokenRequester READONLY)
+    PROP(QString tokenPurpose READONLY)
+    // What the person is asked about, once the chain has answered that the token is there; {}
+    // until then: { request, definitionAddress, programAddress, holdingProgramAddress, symbol,
+    // decimals, addedBy, name (the chain's), replaces, others, sameSymbol }. `replaces` is the listing it would
+    // take the place of, {programAddress, holdingProgramAddress, symbol, decimals, addedBy}, {} for
+    // none; `others` has the same of each other entry with this token id, under another token program
+    // or holding program (addedBy "" for one that isn't listed, holdingProgramAddress "" for one that an
+    // account of the wallet is itself a holding of); `sameSymbol` has the same, and definitionAddress,
+    // of each token with another id that is listed by a symbol that reads the same.
+    PROP(QVariantMap tokenOffered READONLY)
+    // The view is about to show `request`: "" to show it, as tokenOffered has it; "checking" while
+    // the chain is asked (ask again when tokenOffered changes; a token that isn't there is answered
+    // failed, with a notice); "listed" when it is listed with the same values already (answered
+    // done); "chain" and "replaced" as presentSelectRequest.
+    SLOT(QString presentTokenRequest(QString request))
+    // The person agreed: "" when the token is listed and done went out, "replaced", "expired".
+    SLOT(QString answerTokenRequest(QString request))
+    SLOT(void declineTokenRequest(QString request))
 
     // Asks from the person's click: blockchain.bridge with this public account as the recipient
     // (L1 -> LEZ; `label`, the account's name, is shown there instead of its id),

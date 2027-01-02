@@ -28,6 +28,7 @@
 #include "accounts_automate.h"
 #include "accounts_select.h"
 #include "deposit_target.h"
+#include "explorer/explorer_data.h"
 #include "sync_chunks.h"
 
 namespace {
@@ -182,7 +183,8 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     : LEZWalletBackendSimpleSource(parent),
       m_accountModel(new LEZWalletAccountModel(this)),
       m_filteredAccountModel(new LEZAccountFilterModel(this)),
-      m_privateAccountModel(new LEZAccountFilterModel(this))
+      m_privateAccountModel(new LEZAccountFilterModel(this)),
+      m_tokenBook(QLatin1String(SETTINGS_ORG), QLatin1String(SETTINGS_APP))
 {
     // Feed the transfer/withdraw "from"/"to" account-picker combo boxes.
     m_filteredAccountModel->setSourceModel(m_accountModel);
@@ -209,6 +211,10 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     setAutomateRequest(QString());
     setAutomateRequester(QString());
     setAutomationProblem(QString());
+    setTokenRequest(QString());
+    setTokenRequester(QString());
+    setTokenPurpose(QString());
+    setTokenOffered({});
 
     // Load persisted config/storage paths.
     QSettings s(SETTINGS_ORG, SETTINGS_APP);
@@ -230,6 +236,17 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     connect(m_explorer, &ExplorerService::searchAnswered, this, &LEZWalletBackend::explorerSearchAnswered);
     connect(m_explorer, &ExplorerService::settingsAnswered, this, &LEZWalletBackend::explorerSettingsAnswered);
     forwardExplorerState();
+
+    m_tokens = new TokenHoldings(
+        m_accountModel, &m_tokenBook,
+        {[this] { return m_explorer->upToDate(); },
+         [this](const QString& account, std::function<void(const QVariantList&)> done) {
+             m_explorer->readNewestTxs(account, std::move(done));
+         }},
+        this);
+    connect(m_tokens, &TokenHoldings::added, this, &LEZWalletBackend::tokenAdded);
+    m_tokenSend = new TokenSend(m_accountModel, m_tokens, this);
+    connect(m_tokenSend, &TokenSend::recipientFound, this, &LEZWalletBackend::tokenRecipientFound);
 
     // Intents through intents_module: the view shows the deposit request waiting and what an
     // ask came to.
@@ -264,6 +281,12 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     connect(m_automation, &LezAutomation::changed, this, &LEZWalletBackend::showAutomation);
     // The grants name their accounts as the wallet does.
     connect(m_accountModel, &QAbstractItemModel::modelReset, this, &LEZWalletBackend::showAutomation);
+    connect(m_intents, &LezIntents::tokenRequestChanged, this, [this](const QString& request, const QString& requester) {
+        setTokenOffered({});
+        setTokenRequester(requester);
+        setTokenPurpose(m_intents->tokenRequest().purpose);
+        setTokenRequest(request);
+    });
     setAskOutcomes(m_intents->outcomes());
     connect(m_intents, &LezIntents::asked, this, [this] { setAskOutcomes(m_intents->outcomes()); });
     connect(m_intents, &LezIntents::closed, this, [this] { unloadFinished(); });
@@ -290,6 +313,8 @@ void LEZWalletBackend::onContextReady()
 {
     m_logos = &modules();
     m_logosAPI = modules().api;
+    m_tokens->attach(m_logos);
+    m_tokenSend->attach(m_logos);
     loadNetworkPresets();
     m_explorer->attach(m_logos, QString::fromStdString(instancePersistencePath()), m_presets.testnet.channelId);
     forwardExplorerState();
@@ -471,6 +496,7 @@ void LEZWalletBackend::finishOpeningWallet()
         if (m_unloading)
             return;
         m_accountModel->replaceFromVariantList(buildEnrichedAccountList());
+        m_tokens->discover();
         fetchAndUpdateBlockHeights();
         startChunkedSync();
     });
@@ -479,6 +505,7 @@ void LEZWalletBackend::finishOpeningWallet()
 void LEZWalletBackend::refreshAccounts()
 {
     m_accountModel->replaceFromVariantList(buildEnrichedAccountList());
+    m_tokens->discover();
     fetchAndUpdateBlockHeights();
     if (!m_syncing)
         startChunkedSync();
@@ -546,6 +573,7 @@ void LEZWalletBackend::updateBalances()
 {
     if (!m_accountModel || m_unloading) return;
     bool anyFailed = false;
+    bool sequencerAnswered = false;
     for (int i = 0; i < m_accountModel->count(); ++i) {
         const QModelIndex idx = m_accountModel->index(i, 0);
         const QString addr = m_accountModel->data(idx, LEZWalletAccountModel::AccountIdRole).toString();
@@ -555,7 +583,10 @@ void LEZWalletBackend::updateBalances()
             m_accountModel->setBalanceByAccountId(addr, bal);
         else
             anyFailed = true;
+        sequencerAnswered = sequencerAnswered || (isPub && !bal.isEmpty());
     }
+    if (sequencerAnswered)
+        m_tokens->read();
     // A failed read is tried again in 3 s, by one timer: the 15 s poll calls this too, so a
     // retry per call would start a new endless chain on every tick while the sequencer is
     // down. Restarting the one timer keeps a single retry pending.
@@ -617,6 +648,10 @@ void LEZWalletBackend::refreshSequencerAddr()
         setNetworkKey(key);
     if (depositChannelId() != channel)
         setDepositChannelId(channel);
+
+    m_tokens->setNetwork(a, key == QLatin1String("testnet")  ? m_presets.testnet.ataProgram
+                            : key == QLatin1String("devnet") ? m_presets.devnet.ataProgram
+                                                             : QString());
 
     // The Explorer reads the open wallet's network, and the next launch starts there too.
     if (!a.isEmpty()) {
@@ -1134,6 +1169,26 @@ void LEZWalletBackend::lookForDefaultWallet()
     setIsStartupResolved(true);
 }
 
+void LEZWalletBackend::addToken(int ticket, QString mint, QString holdingProgram)
+{
+    m_tokens->add(ticket, mint, holdingProgram);
+}
+
+void LEZWalletBackend::findTokenRecipient(int ticket, QString fromHex, QString token, QString toHex)
+{
+    m_tokenSend->findRecipient(ticket, fromHex, token, toHex);
+}
+
+QString LEZWalletBackend::transferToken(QString fromHex, QString token, QString toHoldingHex, QString amount, QString feeParamsJson, bool dryRun)
+{
+    return m_tokenSend->transfer(fromHex, token, toHoldingHex, amount, feeParamsJson, dryRun);
+}
+
+QString LEZWalletBackend::createTokenHolding(QString fromHex, QString token, QString ownerHex, QString feeParamsJson, bool dryRun)
+{
+    return m_tokenSend->createHolding(fromHex, token, ownerHex, feeParamsJson, dryRun);
+}
+
 // ---- Explorer tab ----------------------------------------------------------
 
 void LEZWalletBackend::forwardExplorerState()
@@ -1307,6 +1362,50 @@ void LEZWalletBackend::callModule(const QString& module, const QString& method, 
     });
 }
 
+
+QString LEZWalletBackend::presentTokenRequest(QString request)
+{
+    const QString why = m_intents->presentToken(request, networkKey());
+    if (!why.isEmpty())
+        return why;
+    const TokenBook::Token token = m_intents->tokenRequest().token;
+    if (m_tokenBook.lists(token)) {
+        m_intents->answerToken(request, [] {});
+        return QStringLiteral("listed");
+    }
+    if (tokenOffered().value(QStringLiteral("request")).toString() == request)
+        return QString();
+    m_tokens->readName(token.program, token.definition, [this, request, token](const QString* name) {
+        if (request != tokenRequest())
+            return;
+        if (!name) {
+            reportNotice(tr("%1 asked to list %2, but there is no such token on this network, or the "
+                            "sequencer didn't answer.").arg(token.addedBy, token.symbol));
+            m_intents->refuseToken(request, QStringLiteral("failed"), QStringLiteral("no such token on chain"));
+            return;
+        }
+        QVariantMap offered = m_tokens->offer(token, *name);
+        offered.insert(QStringLiteral("request"), request);
+        setTokenOffered(offered);
+    });
+    // Asked and answered without waiting when the name was known already.
+    return tokenOffered().value(QStringLiteral("request")).toString() == request ? QString() : QStringLiteral("checking");
+}
+
+QString LEZWalletBackend::answerTokenRequest(QString request)
+{
+    const TokenBook::Token token = m_intents->tokenRequest().token;
+    return m_intents->answerToken(request, [this, token] {
+        m_tokenBook.list(token);
+        m_tokens->readAgain();
+    });
+}
+
+void LEZWalletBackend::declineTokenRequest(QString request)
+{
+    m_intents->declineToken(request);
+}
+
 void LEZWalletBackend::askBridge(QString accountIdHex, QString label)
 {
     QJsonObject target = m_intents->closing() ? QJsonObject() : depositTargetOf(accountIdHex);
@@ -1367,6 +1466,7 @@ LogosShutdown LEZWalletBackend::aboutToUnload()
         m_pollTimer->stop();
     if (m_balanceRetry)
         m_balanceRetry->stop();
+    m_tokens->stop();
     saveWallet();
     if (m_logos && !m_explorerShutDown) {
         m_explorerShutDown = true;

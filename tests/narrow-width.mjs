@@ -11,11 +11,19 @@ const { test, run } = await import(resolve(root, "test-framework/framework.mjs")
 
 // What the app gets in a 390 px window beside Basecamp's sidebar.
 const PHONE = 290;
-// selectAccountDialog is not next to receiveDepositDialog: with no request held, one closing closes the other.
-const DIALOGS = ["selectAccountDialog", "setLabelDialog", "receiveDepositDialog", "nodeOfflineDialog"];
+// No two that answer a request are next to each other: with no request held, one closing closes the other.
+const DIALOGS = ["selectAccountDialog", "setLabelDialog", "receiveDepositDialog", "nodeOfflineDialog",
+  "listTokenDialog", "addTokenDialog"];
 const hex = (c) => c.repeat(64);
 // Base58 "WWWWWW" + 33 × "2" + "WWWW": the widest an account's shortened address and name get.
 const WIDE_ACCOUNT = "078f358a100d571101a2626e40b85741932dab258d8961b8ab475df04830e4bb";
+
+// Tokens at their widest: a u128's 39 digits in base units, and a listed one with a long symbol.
+const TOKEN = { definition: "ab".repeat(32), definitionAddress: "WWWWWW" + "2".repeat(33) + "WWWW", program: "cd".repeat(32),
+  programAddress: "WWWWWW" + "2".repeat(33) + "WWWW", holding: "ef".repeat(32), holdingProgram: "01".repeat(32),
+  holdingProgramAddress: "WWWWWW" + "2".repeat(33) + "WWWW",
+  key: "k", symbol: "", name: "W".repeat(64), decimals: -1, balance: "3".repeat(39), addedBy: "" };
+const TOKENS = [TOKEN, { ...TOKEN, key: "l", symbol: "W".repeat(16), decimals: 30, addedBy: "a_module_with_a_long_name" }];
 
 // Evaluated in the context of the object, so the ids of the file it is in resolve.
 async function evalOn(app, objectName, expression) {
@@ -89,6 +97,9 @@ async function setDialogsUp(app) {
   await view(app, `(function () {
     setLabelDialog.accountId = "${"ab".repeat(32)}"; setLabelDialog.isPublic = true
     receiveDepositDialog.requesterName = "blockchain_ui"
+    listTokenDialog.retarget("a_module_with_a_long_name", "${"W".repeat(64)}", "Testnet",
+      Object.assign(${JSON.stringify(TOKENS[1])}, { others: ${JSON.stringify([TOKENS[1]])},
+        replaces: { symbol: "${"W".repeat(16)}", decimals: 30, addedBy: "a_module_with_a_long_name", holdingProgramAddress: "M".repeat(44) } }))
     return true })()`);
 }
 
@@ -191,9 +202,12 @@ test("narrow width: at a phone's width every tab fits", async (app) => {
   } finally {
     await evalOn(app, "lezAccountAddress", `root.accountId = "${original}"`);
   }
+  const open = "accountsPanel.rowFor(root.publicAccountModel.data(root.publicAccountModel.index(0, 0), 258))";
+  await pages(app, `${open}.tokens = ${JSON.stringify([...TOKENS, ...TOKENS, TOKEN])}; true`);
+  await nothingPastTheEdge(app, "Accounts, with tokens");
   await pages(app, "root.openAccountId = root.publicAccountModel.data(root.publicAccountModel.index(0, 0), 258); true");
   await nothingPastTheEdge(app, "an account's page");
-  await pages(app, "root.openAccountId = ''; true");
+  await pages(app, `${open}.tokens = []; root.openAccountId = ''; true`);
   await view(app, "root.currentTab = 'send'; true");
   for (let i = 0; i < 4; ++i) {
     await sendForm(app, `transferTypeBar.currentIndex = ${i}; true`);
@@ -202,6 +216,26 @@ test("narrow width: at a phone's width every tab fits", async (app) => {
   await sendForm(app, "transferTypeBar.currentIndex = 0; d.showAdvanced = true; true");
   await nothingPastTheEdge(app, "Send, Advanced");
   await sendForm(app, "d.showAdvanced = false; true");
+  await sendForm(app, `(function () {
+    var one = Qt.createQmlObject('import QtQml; QtObject { property QtObject row: QtObject { property string name; '
+      + 'property string accountId: "${WIDE_ACCOUNT}"; property string balance: "1"; property var tokens: [] } '
+      + 'property list<QtObject> rows: [row] }', root)
+    one.row.tokens = ${JSON.stringify(TOKENS)}
+    fromCombo.model = one.rows
+    return true })()`);
+  try {
+    for (const token of TOKENS) {
+      await sendForm(app, `(function () {
+        d.assetKey = "${token.key}"; d.ownTo = "${WIDE_ACCOUNT}"; d.makesHolding = true; return true })()`);
+      if (await sendForm(app, "d.token !== null && assetCombo.visible") !== true) throw new Error("no asset to send");
+      await nothingPastTheEdge(app, `Send, ${token.addedBy ? "a listed" : "an unverified"} token`);
+    }
+  } finally {
+    await sendForm(app, `(function () {
+      d.clearTo(); d.makesHolding = false
+      fromCombo.model = Qt.binding(function () { return d.fromPrivate ? root.privateAccountModel : root.publicAccountModel })
+      return true })()`);
+  }
   await view(app, "root.currentTab = 'bridge'; true");
   for (const i of [0, 1]) {
     await evalOn(app, "lezBridgeDirection", `currentIndex = ${i}`);

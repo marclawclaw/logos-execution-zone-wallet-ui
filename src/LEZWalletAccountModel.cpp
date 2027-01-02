@@ -31,6 +31,7 @@ QVariant LEZWalletAccountModel::data(const QModelIndex& index, int role) const
     case KeysJsonRole: return e.keysJson;
     case IsFirstInGroupRole: return e.isFirstInGroup;
     case IsFirstPrivateRole: return e.isFirstPrivate;
+    case TokensRole: return e.tokens;
     default:          return QVariant();
     }
 }
@@ -45,20 +46,21 @@ QHash<int, QByteArray> LEZWalletAccountModel::roleNames() const
         { SectionKeyRole, "sectionKey" },
         { KeysJsonRole, "keysJson" },
         { IsFirstInGroupRole, "isFirstInGroup" },
-        { IsFirstPrivateRole, "isFirstPrivate" }
+        { IsFirstPrivateRole, "isFirstPrivate" },
+        { TokensRole, "tokens" }
     };
 }
 
 void LEZWalletAccountModel::replaceFromVariantList(const QVariantList& list)
 {
-    // Rebuilding from scratch loses any balance already fetched for an account that's
-    // still present — carry it over so periodic re-listing (e.g. to pick up newly
+    // Rebuilding from scratch loses any balance and tokens already fetched for an account
+    // that's still present — carry them over so periodic re-listing (e.g. to pick up newly
     // discovered private accounts) doesn't make balances flicker empty until the next
     // refresh repopulates them.
-    QHash<QString, QString> previousBalances;
-    previousBalances.reserve(m_entries.size());
-    for (const LEZWalletAccountEntry& e : m_entries)
-        previousBalances.insert(e.accountId, e.balance);
+    QHash<QString, const LEZWalletAccountEntry*> previousEntries;
+    previousEntries.reserve(m_entries.size());
+    for (const LEZWalletAccountEntry& e : std::as_const(m_entries))
+        previousEntries.insert(e.accountId, &e);
 
     QVector<LEZWalletAccountEntry> entries;
     for (const QVariant& v : list) {
@@ -81,9 +83,10 @@ void LEZWalletAccountModel::replaceFromVariantList(const QVariantList& list)
             e.isPublic = true;
             e.sectionKey = PublicSectionKey;
         }
-        const auto previous = previousBalances.find(e.accountId);
-        if (previous != previousBalances.end())
-            e.balance = previous.value();
+        if (const LEZWalletAccountEntry* previous = previousEntries.value(e.accountId)) {
+            e.balance = previous->balance;
+            e.tokens = e.isPublic ? previous->tokens : QVariantList();
+        }
         entries.append(e);
     }
     // Keep entries grouped by section (public first) so consecutive rows of the same
@@ -133,6 +136,44 @@ void LEZWalletAccountModel::setBalanceByAccountId(const QString& accountId, cons
     }
 }
 
+void LEZWalletAccountModel::setTokensByAccountId(const QString& accountId, const QVariantList& tokens)
+{
+    for (int i = 0; i < m_entries.size(); ++i) {
+        if (!m_entries.at(i).isPublic || m_entries.at(i).accountId != accountId)
+            continue;
+        if (m_entries.at(i).tokens != tokens) {
+            m_entries[i].tokens = tokens;
+            const QModelIndex idx = index(i, 0);
+            emit dataChanged(idx, idx, { TokensRole });
+        }
+        return;
+    }
+}
+
+QVariantList LEZWalletAccountModel::tokensOf(const QString& accountId) const
+{
+    for (const LEZWalletAccountEntry& e : m_entries) {
+        if (e.accountId == accountId)
+            return e.tokens;
+    }
+    return {};
+}
+
+void LEZWalletAccountModel::clearTokens()
+{
+    for (const QString& id : publicAccountIds())
+        setTokensByAccountId(id, {});
+}
+
+QStringList LEZWalletAccountModel::publicAccountIds() const
+{
+    QStringList ids;
+    for (const LEZWalletAccountEntry& e : m_entries) {
+        if (e.isPublic)
+            ids << e.accountId;
+    }
+    return ids;
+}
 
 bool LEZWalletAccountModel::isPublicAccount(const QString& accountId, bool defaultValue) const
 {

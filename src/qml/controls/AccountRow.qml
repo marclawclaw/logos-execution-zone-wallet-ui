@@ -10,6 +10,7 @@ import "../AccountOrder.js" as AccountOrder
 import "../Automation.js" as Automation
 import "../Base58.js" as Base58
 import "../Format.js" as Format
+import "../Tokens.js" as Tokens
 import "../Units.js" as Units
 
 // One account on the Accounts tab, laid out as the Keycard and Signer apps lay out an account
@@ -27,6 +28,8 @@ Rectangle {
     property string keysJson: ""
     // The grants that let a module sign with it by itself.
     property var hotGrants: []
+    // What it holds besides the native token (the account model's `tokens` role).
+    property var tokens: []
     signal labelRequested(string accountId, bool isPublic)
     signal viewInExplorerRequested(string accountIdBase58)
     // A click on the row itself (not on one of its buttons): open the account's page.
@@ -40,6 +43,10 @@ Rectangle {
             return {};
         }
     }
+
+    readonly property var orderedTokens: Tokens.ordered(root.tokens)
+    // The rest is a click away, on the account's page.
+    readonly property int tokenLines: 4
 
     implicitHeight: layout.implicitHeight + 2 * Theme.spacing.small
     radius: Theme.spacing.radiusMedium
@@ -187,6 +194,23 @@ Rectangle {
                         delay: 400
                     }
                 }
+            }
+
+            Repeater {
+                model: root.orderedTokens.slice(0, root.tokenLines)
+                TokenLine {
+                    required property var modelData
+                    objectName: "lezAccountToken"
+                    Layout.fillWidth: true
+                    token: modelData
+                }
+            }
+            LogosText {
+                objectName: "lezAccountMoreTokens"
+                visible: root.orderedTokens.length > root.tokenLines
+                text: qsTr("and %1 more").arg(root.orderedTokens.length - root.tokenLines)
+                color: Theme.palette.textSecondary
+                font.pixelSize: Theme.typography.secondaryText
             }
 
             RowLayout {

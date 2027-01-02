@@ -30,6 +30,18 @@ logos_module(
         src/accounts_select.cpp
         src/automation_grants.h
         src/automation_grants.cpp
+        src/wallet_request.h
+        src/wallet_request.cpp
+        src/tokens_watch.h
+        src/tokens_watch.cpp
+        src/token_state.h
+        src/token_state.cpp
+        src/token_book.h
+        src/token_book.cpp
+        src/token_holdings.h
+        src/token_holdings.cpp
+        src/token_send.h
+        src/token_send.cpp
         src/deposit_requests.h
         src/deposit_requests.cpp
         src/deposit_target.h

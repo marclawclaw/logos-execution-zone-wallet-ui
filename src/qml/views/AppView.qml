@@ -30,6 +30,8 @@ Item {
     property bool transferPending: false
     // A private send makes a proof first: the pending line says so.
     property bool transferProving: false
+    // A token send makes the recipient's token account first.
+    property bool transferMaking: false
     // The Send tab's fee choice (Low / Market / Fast) as fee params, "" for the defaults.
     readonly property string feeParams: sendPanel.feeParams
     // The app answers feeEstimateRequested with feeEstimated() (the Send form's inline fee).
@@ -73,6 +75,7 @@ Item {
     signal createPrivateAccountRequested
     signal fetchBalancesRequested
     signal transferPublicRequested(string fromAccountId, string toAddress, string amount)
+    signal transferTokenRequested(string fromAccountId, string token, string toAccountId, string baseUnits, bool makesHolding)
     signal transferPrivateRequested(string fromAccountId, string toKeysJsonOrAddress, string amount)
     signal transferPrivateOwnedRequested(string fromAccountId, string toAccountId, string amount)
     signal transferShieldedRequested(string fromAccountId, string toKeysJsonOrAddress, string amount)
@@ -80,6 +83,7 @@ Item {
     signal transferDeshieldedRequested(string fromAccountId, string toAccountId, string amount)
     signal bridgeWithdrawRequested(string fromAccountId, string bedrockAccountPkHex, string amount)
     signal labelRequested(string accountId, bool isPublic)
+    signal addTokenRequested
     // A public account's key and on-chain state are wanted (they arrive in accountInfo).
     signal accountInfoWanted(string accountIdHex)
     // Open the Blockchain app's Bridge with this public account as the recipient.
@@ -157,8 +161,13 @@ Item {
                     root.tabRequested("send");
                     sendPanel.preselect(id, isPublic);
                 }
+                onSendTokenRequested: (id, token) => {
+                    root.tabRequested("send");
+                    sendPanel.preselect(id, true, token);
+                }
                 onLabelRequested: (accountId, isPublic) => root.labelRequested(accountId, isPublic)
                 onViewInExplorerRequested: (id) => root.viewAccountInExplorerRequested(id)
+                onAddTokenRequested: root.addTokenRequested()
             }
         }
 
@@ -184,10 +193,12 @@ Item {
                     privateAccountModel: root.privateAccountModel
                     transferPending: root.transferPending
                     transferProving: root.transferProving
+                    transferMaking: root.transferMaking
                     estimatesFees: root.estimatesFees
                     onFeeEstimateRequested: (ticket, slotName, slotArgs, feeParamsJson) => root.feeEstimateRequested(ticket, slotName, slotArgs, feeParamsJson)
                     lastSendSucceeded: root.resultOrigin.indexOf("send:") === 0 && !root.transferResultIsError && root.transferResult.length > 0
                     onTransferPublicRequested: (fromId, toAddress, amount) => root.transferPublicRequested(fromId, toAddress, amount)
+                    onTransferTokenRequested: (fromId, token, toId, baseUnits, makesHolding) => root.transferTokenRequested(fromId, token, toId, baseUnits, makesHolding)
                     onTransferPrivateRequested: (fromId, toKeys, amount) => root.transferPrivateRequested(fromId, toKeys, amount)
                     onTransferPrivateOwnedRequested: (fromId, toId, amount) => root.transferPrivateOwnedRequested(fromId, toId, amount)
                     onTransferShieldedRequested: (fromId, toKeys, amount) => root.transferShieldedRequested(fromId, toKeys, amount)
