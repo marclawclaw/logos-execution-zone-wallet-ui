@@ -303,7 +303,8 @@ QVector<TokenHoldings::Holding> TokenHoldings::lastKnown(const QString& account,
 }
 
 QString TokenHoldings::newHoldingProgram(const QString& program, const QString& definition, const QString& current) const {
-    if (m_book->trusts(program, definition, current))
+    // A listing doesn't move the tokens kept by the network's own program.
+    if (m_book->trusts(program, definition, current) || (!current.isEmpty() && current == m_ataProgram))
         return current;
     const QString chosen = m_book->holdingProgramFor(program, definition);
     return chosen.isEmpty() ? m_ataProgram : chosen;
@@ -343,6 +344,9 @@ QVariantMap TokenHoldings::offer(const TokenBook::Token& token, const QString& n
     offered.insert(QStringLiteral("replaces"), listed ? described(*listed) : QVariantMap());
     offered.insert(QStringLiteral("others"), others);
     offered.insert(QStringLiteral("sameSymbol"), sameSymbol);
+    offered.insert(QStringLiteral("networkHoldingProgramAddress"),
+                   m_ataProgram.isEmpty() || token.holdingProgram == m_ataProgram ? QString()
+                                                                                 : explorer::accountHexToBase58(m_ataProgram));
     return offered;
 }
 

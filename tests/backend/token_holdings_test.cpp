@@ -525,7 +525,7 @@ private slots:
         QCOMPARE(recipient(kOther), QStringLiteral("create"));
         sender->createHolding(kOwner, key(), kOther, QString(), false);
         QCOMPARE(lez().sent.last().programs.first(), kAta);
-        // So is it when the sender's holding is under the network's.
+        // Not when the sender's holding is under the network's: a listing doesn't move those.
         if (preset.isEmpty())
             return;
         lez().accounts.remove(kOwner);
@@ -535,7 +535,19 @@ private slots:
         tokens->setNetwork(QStringLiteral("http://custom"), preset);
         readAll();
         sender->createHolding(kOwner, key(), kOther, QString(), false);
-        QCOMPARE(lez().sent.last().programs.first(), kAta);
+        QCOMPARE(lez().sent.last().programs.first(), preset);
+    }
+
+    void anOfferNamesTheNetworksHoldingProgramWhenItIsAnother() {
+        const auto named = [this] {
+            return tokens->offer(listing(), QString()).value(QStringLiteral("networkHoldingProgramAddress")).toString();
+        };
+        tokens->setNetwork(QStringLiteral("http://custom"), id("b7"));
+        QCOMPARE(named(), explorer::accountHexToBase58(id("b7")));
+        tokens->setNetwork(QStringLiteral("http://custom"), kAta);
+        QCOMPARE(named(), QString());
+        tokens->setNetwork(QStringLiteral("http://custom"), QString());
+        QCOMPARE(named(), QString());
     }
 
     void theProgramTypedLastIsUsed() {

@@ -192,6 +192,14 @@ Item {
             verify(text("listTokenMoves").text.includes("from CvZx4r…GMeQ to 3J98t1…Nz5o"))
         }
 
+        function test_it_warns_when_the_holding_program_is_not_the_networks() {
+            open("t1")
+            verify(!text("listTokenNotNetworks").visible)
+            dialog.token = Object.assign({}, host.offered, { networkHoldingProgramAddress: "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy9x2Zu5Nz5o" })
+            verify(text("listTokenNotNetworks").visible)
+            verify(text("listTokenNotNetworks").text.includes("3J98t1…Nz5o"))
+        }
+
         function test_it_says_what_it_replaces() {
             open("t1")
             dialog.token = Object.assign({}, host.offered, { replaces: { symbol: "zXMR", decimals: 9, addedBy: "other_ui" } })

@@ -134,6 +134,12 @@ RequestDialog {
                       .arg(Format.shortenMiddle(root.replaces.holdingProgramAddress ?? ""))
                       .arg(Format.shortenMiddle(root.token.holdingProgramAddress ?? ""))
         }
+        Warning {
+            objectName: "listTokenNotNetworks"
+            visible: (root.token.networkHoldingProgramAddress ?? "").length > 0
+            text: qsTr("The holding program isn't this network's usual one, %1. A holding program can take the tokens it holds.")
+                      .arg(Format.shortenMiddle(root.token.networkHoldingProgramAddress ?? ""))
+        }
         Repeater {
             model: root.token.others ?? []
             Warning {
