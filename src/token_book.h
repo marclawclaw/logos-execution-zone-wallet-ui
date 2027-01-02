@@ -33,6 +33,8 @@ public:
     void setNetwork(const QString& sequencer);
 
     const QVector<Token>& tokens() const { return m_tokens; }
+    // The token is listed with these values already, whichever app asked.
+    bool lists(const Token& token) const;
     // What an app listed `definition` as, or null. At most one listing per token.
     const Token* listing(const QString& program, const QString& definition) const;
     // The holding program used with `program`'s tokens, else any in the book; "" for none.

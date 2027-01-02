@@ -41,6 +41,7 @@ TokenBook::Token listing(const QString &symbol = QStringLiteral("zXMR-1")) { ret
 class TokenHoldingsTest : public QObject {
     Q_OBJECT
 
+    QTemporaryDir settings;
     LogosModules *m = nullptr;
     LEZWalletAccountModel *model = nullptr;
     TokenBook *book = nullptr;
@@ -64,7 +65,10 @@ class TokenHoldingsTest : public QObject {
     }
 
 private slots:
-    void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+    void initTestCase() {
+        QVERIFY(settings.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settings.path());
+    }
     void init() {
         QSettings(kOrg, kApp).clear();
         m = new LogosModules;
@@ -115,6 +119,8 @@ private slots:
         QVERIFY(book->list(listing()));
         QCOMPARE(book->tokens().size(), 1);
         QCOMPARE(book->listing(kToken, kMint)->symbol, QStringLiteral("zXMR-1"));
+        QVERIFY(book->lists(listing()));
+        QVERIFY(!book->lists(listing(QStringLiteral("NEW"))));
         TokenBook::Token moved = listing(QStringLiteral("NEW"));
         moved.holdingProgram = id("b2");
         QVERIFY(book->list(moved));

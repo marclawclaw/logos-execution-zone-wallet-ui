@@ -43,6 +43,7 @@ class BackendTest : public QObject {
     int closed = 0;
     QString request, requester;
     QString selectRequest, selectRequester, selectPurpose, selectChain;
+    QString tokenRequest;
     bool selectMany = false;
     QList<QStringList> asks;  // intent, outcome, dataJson
 
@@ -68,6 +69,15 @@ class BackendTest : public QObject {
         QCOMPARE(in->deliver(dispatch, kSelect, params, from), kTaken);
         QTRY_COMPARE_WITH_TIMEOUT(selectRequest, dispatch, 5000);
     }
+    // A lez.tokens.watch request from zXMR, waiting for the person.
+    void watching(const QString &dispatch, const QJsonObject &extra = {}) {
+        QJsonObject o = extra;
+        o.insert("purpose", "Show your zXMR.");
+        o.insert("token", QJsonObject{{"schema", "lez.token.v1"}, {"chain", "lez:local"}, {"definition", kHex},
+                                      {"program", kHexB}, {"holdingProgram", kHexB}, {"symbol", "zXMR-1"}, {"decimals", 12}});
+        QCOMPARE(in->deliver(dispatch, "lez.tokens.watch", QString::fromUtf8(QJsonDocument(o).toJson()), "zxmr_ui_backend"), kTaken);
+        QTRY_COMPARE_WITH_TIMEOUT(tokenRequest, dispatch, 5000);
+    }
     QStringList lastAsk() const { return asks.isEmpty() ? QStringList() : asks.last(); }
 
 private slots:
@@ -91,6 +101,8 @@ private slots:
                     selectMany = many;
                     selectChain = chain;
                 });
+        tokenRequest.clear();
+        connect(in, &LezIntents::tokenRequestChanged, this, [this](const QString &r, const QString &) { tokenRequest = r; });
         connect(in, &LezIntents::depositRequestChanged, this, [this](const QString &r, const QString &who) {
             request = r;
             requester = who;
@@ -383,6 +395,57 @@ private slots:
         QCOMPARE(in->answerSelect("s1", {{kHex, ""}}), QStringLiteral("replaced"));
         intents().release();
         QTRY_COMPARE_WITH_TIMEOUT(closed, 1, 5000);
+    }
+
+    // ---- lez.tokens.watch ----
+
+    void aListedTokenIsAnsweredDone() {
+        watching("t1");
+        QCOMPARE(in->tokenRequest().token.symbol, QStringLiteral("zXMR-1"));
+        QCOMPARE(in->tokenRequest().token.addedBy, QStringLiteral("zxmr_ui"));
+        QCOMPARE(in->presentToken("t1", "local"), QString());
+        int listed = 0;
+        QCOMPARE(in->answerToken("t2", [&] { ++listed; }), QStringLiteral("replaced"));
+        QCOMPARE(listed, 0);
+        QCOMPARE(in->answerToken("t1", [&] { ++listed; }), QString());
+        QCOMPARE(listed, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(answers("t1"), 1, 5000);
+        QVERIFY(answer("t1").ok);
+        QCOMPARE(answer("t1").dataJson, QStringLiteral("{\"state\":\"done\"}"));
+        QCOMPARE(tokenRequest, QString());
+        QCOMPARE(in->tokenRequest().token.symbol, QString());
+    }
+
+    void aTokenRequestEndsAsASelectRequestDoes() {
+        watching("t1");
+        QCOMPARE(in->presentToken("t1", "testnet"), QStringLiteral("chain"));
+        QTRY_COMPARE_WITH_TIMEOUT(answers("t1"), 1, 5000);
+        QCOMPARE(answer("t1").error, QStringLiteral("failed"));
+
+        watching("t2");
+        watching("t3");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("t2"), 1, 5000);
+        QCOMPARE(answer("t2").error, QStringLiteral("cancelled"));
+        in->refuseToken("t3", "failed", "no such token");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("t3"), 1, 5000);
+        QCOMPARE(answer("t3").error, QStringLiteral("failed"));
+
+        watching("t4");
+        in->declineToken("t4");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("t4"), 1, 5000);
+        QCOMPARE(answer("t4").error, QStringLiteral("cancelled"));
+
+        watching("t5", {{"expiresAt", double(QDateTime::currentSecsSinceEpoch() + 2)}});
+        QTRY_COMPARE_WITH_TIMEOUT(answers("t5"), 1, 6000);
+        QCOMPARE(answer("t5").error, QStringLiteral("cancelled"));
+        int listed = 0;
+        QCOMPARE(in->answerToken("t5", [&] { ++listed; }), QStringLiteral("replaced"));
+        QCOMPARE(listed, 0);
+
+        in->deliver("t6", "lez.tokens.watch", "{}", "zxmr_ui_backend");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("t6"), 1, 5000);
+        QCOMPARE(answer("t6").error, QStringLiteral("bad_request"));
+        QCOMPARE(tokenRequest, QString());
     }
 
     // ---- the close ----

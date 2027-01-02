@@ -25,6 +25,7 @@
 
 #include "accounts_select.h"
 #include "deposit_target.h"
+#include "explorer/explorer_data.h"
 #include "sync_chunks.h"
 
 namespace {
@@ -202,6 +203,10 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     setSelectPurpose(QString());
     setSelectMany(false);
     setSelectChain(QString());
+    setTokenRequest(QString());
+    setTokenRequester(QString());
+    setTokenPurpose(QString());
+    setTokenOffered({});
 
     // Load persisted config/storage paths.
     QSettings s(SETTINGS_ORG, SETTINGS_APP);
@@ -250,6 +255,12 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
                 setSelectChain(chain);
                 setSelectRequest(request);
             });
+    connect(m_intents, &LezIntents::tokenRequestChanged, this, [this](const QString& request, const QString& requester) {
+        setTokenOffered({});
+        setTokenRequester(requester);
+        setTokenPurpose(m_intents->tokenRequest().purpose);
+        setTokenRequest(request);
+    });
     setAskOutcomes(m_intents->outcomes());
     connect(m_intents, &LezIntents::asked, this, [this] { setAskOutcomes(m_intents->outcomes()); });
     connect(m_intents, &LezIntents::closed, this, [this] { unloadFinished(); });
@@ -1216,6 +1227,57 @@ QString LEZWalletBackend::answerSelectRequest(QString request, QString accountId
 void LEZWalletBackend::declineSelectRequest(QString request)
 {
     m_intents->declineSelect(request);
+}
+
+QString LEZWalletBackend::presentTokenRequest(QString request)
+{
+    const QString why = m_intents->presentToken(request, networkKey());
+    if (!why.isEmpty())
+        return why;
+    const TokenBook::Token token = m_intents->tokenRequest().token;
+    if (m_tokenBook.lists(token)) {
+        m_intents->answerToken(request, [] {});
+        return QStringLiteral("listed");
+    }
+    if (tokenOffered().value(QStringLiteral("request")).toString() == request)
+        return QString();
+    m_tokens->readName(token.program, token.definition, [this, request, token](const QString* name) {
+        if (request != tokenRequest())
+            return;
+        if (!name) {
+            reportNotice(tr("%1 asked to list %2, but there is no such token on this network, or the "
+                            "sequencer didn't answer.").arg(token.addedBy, token.symbol));
+            m_intents->refuseToken(request, QStringLiteral("failed"), QStringLiteral("no such token on chain"));
+            return;
+        }
+        QVariantMap replaces;
+        if (const TokenBook::Token* old = m_tokenBook.listing(token.program, token.definition))
+            replaces = {{QStringLiteral("symbol"), old->symbol},
+                        {QStringLiteral("decimals"), old->decimals},
+                        {QStringLiteral("addedBy"), old->addedBy}};
+        setTokenOffered({{QStringLiteral("request"), request},
+                         {QStringLiteral("definitionAddress"), explorer::accountHexToBase58(token.definition)},
+                         {QStringLiteral("symbol"), token.symbol},
+                         {QStringLiteral("decimals"), token.decimals},
+                         {QStringLiteral("name"), *name},
+                         {QStringLiteral("replaces"), replaces}});
+    });
+    // Asked and answered without waiting when the name was known already.
+    return tokenOffered().value(QStringLiteral("request")).toString() == request ? QString() : QStringLiteral("checking");
+}
+
+QString LEZWalletBackend::answerTokenRequest(QString request)
+{
+    const TokenBook::Token token = m_intents->tokenRequest().token;
+    return m_intents->answerToken(request, [this, token] {
+        m_tokenBook.list(token);
+        m_tokens->readAgain();
+    });
+}
+
+void LEZWalletBackend::declineTokenRequest(QString request)
+{
+    m_intents->declineToken(request);
 }
 
 void LEZWalletBackend::askBridge(QString accountIdHex, QString label)

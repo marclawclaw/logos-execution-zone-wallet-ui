@@ -24,6 +24,10 @@ logos_module(
         src/lez_intents.cpp
         src/accounts_select.h
         src/accounts_select.cpp
+        src/wallet_request.h
+        src/wallet_request.cpp
+        src/tokens_watch.h
+        src/tokens_watch.cpp
         src/token_state.h
         src/token_state.cpp
         src/token_book.h

@@ -41,6 +41,14 @@
      "result": [
        {"name": "state", "type": "string", "required": true},
        {"name": "accounts", "type": "array", "required": true}
+     ]},
+    {"intent": "lez.tokens.watch",
+     "params": [
+       {"name": "purpose", "type": "string", "required": true},
+       {"name": "token", "type": "object", "required": true}
+     ],
+     "result": [
+       {"name": "state", "type": "string", "required": true}
      ]}
   ],
   "uses": [

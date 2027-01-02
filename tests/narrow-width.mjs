@@ -11,9 +11,9 @@ const { test, run } = await import(resolve(root, "test-framework/framework.mjs")
 
 // What the app gets in a 390 px window beside Basecamp's sidebar.
 const PHONE = 290;
-// selectAccountDialog is not next to receiveDepositDialog: with no request held, one closing closes the other.
+// No two that answer a request are next to each other: with no request held, one closing closes the other.
 const DIALOGS = ["selectAccountDialog", "setLabelDialog", "receiveDepositDialog", "nodeOfflineDialog",
-  "addTokenDialog"];
+  "listTokenDialog", "addTokenDialog"];
 const hex = (c) => c.repeat(64);
 // Base58 "WWWWWW" + 33 × "2" + "WWWW": the widest an account's shortened address and name get.
 const WIDE_ACCOUNT = "078f358a100d571101a2626e40b85741932dab258d8961b8ab475df04830e4bb";
@@ -96,6 +96,8 @@ async function setDialogsUp(app) {
   await view(app, `(function () {
     setLabelDialog.accountId = "${"ab".repeat(32)}"; setLabelDialog.isPublic = true
     receiveDepositDialog.requesterName = "blockchain_ui"
+    listTokenDialog.retarget("a_module_with_a_long_name", "${"W".repeat(64)}", "Testnet",
+      Object.assign(${JSON.stringify(TOKENS[1])}, { replaces: { symbol: "${"W".repeat(16)}", decimals: 30, addedBy: "a_module_with_a_long_name" } }))
     return true })()`);
 }
 

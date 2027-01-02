@@ -14,6 +14,9 @@ add_executable(backend_test
     ${SRC}/lez_intents.h
     ${SRC}/lez_intents.cpp
     ${SRC}/accounts_select.cpp
+    ${SRC}/tokens_watch.cpp
+    ${SRC}/token_state.cpp
+    ${SRC}/wallet_request.cpp
     ${SRC}/deposit_requests.cpp)
 # logos_module_context.h is the SDK's own (LOGOS_SDK_INCLUDE); logos_sdk.h is the fake.
 target_include_directories(backend_test BEFORE PRIVATE fakes ${SRC} ${LOGOS_SDK_INCLUDE})
@@ -23,9 +26,19 @@ target_link_libraries(backend_test PRIVATE Qt6::Core Qt6::Test)
 add_executable(accounts_select_test
     accounts_select_test.cpp
     ${SRC}/accounts_select.h
-    ${SRC}/accounts_select.cpp)
+    ${SRC}/accounts_select.cpp
+    ${SRC}/wallet_request.cpp)
 target_include_directories(accounts_select_test PRIVATE ${SRC})
 target_link_libraries(accounts_select_test PRIVATE Qt6::Core Qt6::Test)
+
+# What it shares with lez.tokens.watch, and that one's request.
+add_executable(wallet_request_test
+    wallet_request_test.cpp
+    ${SRC}/wallet_request.cpp
+    ${SRC}/tokens_watch.cpp
+    ${SRC}/token_state.cpp)
+target_include_directories(wallet_request_test PRIVATE ${SRC})
+target_link_libraries(wallet_request_test PRIVATE Qt6::Core Qt6::Test)
 
 # The token and ATA programs' state, addresses and messages: Qt Core alone.
 add_executable(token_state_test

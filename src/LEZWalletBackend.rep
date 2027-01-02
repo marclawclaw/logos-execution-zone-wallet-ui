@@ -184,6 +184,24 @@ class LEZWalletBackend
     // The person closed the dialog: answered cancelled.
     SLOT(void declineSelectRequest(QString request))
 
+    // A lez.tokens.watch request waiting for the person, as above: another app asks to list a token,
+    // so the wallet shows its symbol and decimals, which the chain doesn't have.
+    PROP(QString tokenRequest READONLY)
+    PROP(QString tokenRequester READONLY)
+    PROP(QString tokenPurpose READONLY)
+    // What the person is asked about, once the chain has answered that the token is there; {}
+    // until then: { request, definitionAddress, symbol, decimals, name (the chain's), replaces }.
+    // `replaces` is the listing it would take the place of, {symbol, decimals, addedBy}, {} for none.
+    PROP(QVariantMap tokenOffered READONLY)
+    // The view is about to show `request`: "" to show it, as tokenOffered has it; "checking" while
+    // the chain is asked (ask again when tokenOffered changes; a token that isn't there is answered
+    // failed, with a notice); "listed" when it is listed with the same values already (answered
+    // done); "chain" and "replaced" as presentSelectRequest.
+    SLOT(QString presentTokenRequest(QString request))
+    // The person agreed: "" when the token is listed and done went out, "replaced", "expired".
+    SLOT(QString answerTokenRequest(QString request))
+    SLOT(void declineTokenRequest(QString request))
+
     // Asks from the person's click: blockchain.bridge with this public account as the recipient
     // (L1 -> LEZ; `label`, the account's name, is shown there instead of its id),
     // blockchain.receive_address for a Logos Blockchain public key (LEZ -> L1), and

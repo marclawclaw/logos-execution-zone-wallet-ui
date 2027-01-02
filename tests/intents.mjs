@@ -3,7 +3,8 @@
 // the chooser offers the LEZ app, it is picked, the person picks an account in the app's dialog,
 // and the probe reads the answer; without a deposit channel it is refused. The same for
 // lez.accounts.select (LIP 601): nothing is chosen to start with, the receipt names only the account
-// picked, and a request for another network, or one that is malformed, is refused. The other way round,
+// picked, and a request for another network, or one that is malformed, is refused. lez.tokens.watch is
+// refused the same way, and for a token that isn't on the chain. The other way round,
 // the LEZ app's backend asks for blockchain.receive_address and blockchain.bridge, the probe
 // answers them, and the view shows the outcome; basecamp.apps.launch goes to Basecamp itself. ui-tests open the probe beside this
 // app with --intents-attention immediate (see flake.nix), so a request opens without a click.
@@ -444,6 +445,39 @@ test("intents: lez.accounts.select for something else is a bad request, and neve
   await askSelect(app, selectParams("lez:local", { schema: "lez.address.v1" }));
   expectEqual((await probeAnswer(app)).outcome, "error: bad_request", "the probe's outcome");
   expectEqual(await wallet(app, "selectAccountDialog.opened"), false, "the dialog");
+});
+
+// ---- lez.tokens.watch ----
+
+// Its dialog needs a token on a chain: tests/qml/tst_request_prompt.qml shows it without one.
+const tokenParams = (fields = {}) => JSON.stringify({
+  purpose: "Show your tokens by name.",
+  token: { schema: "lez.token.v1", chain: "lez:local", definition: HEX, program: "cd".repeat(32),
+    holdingProgram: "ef".repeat(32), symbol: "zXMR-1", decimals: 12, ...fields },
+});
+async function refusedToken(app, params, outcome, notice) {
+  await probe(app, `backend.ask("lez.tokens.watch", ${JSON.stringify(params)})`);
+  await choose(app, "lez.tokens.watch", APP);
+  expectEqual((await probeAnswer(app)).outcome, `error: ${outcome}`, "the probe's outcome");
+  expectEqual(await wallet(app, "listTokenDialog.opened"), false, "the dialog");
+  expectEqual(await wallet(app, "root.backend.tokenRequest"), "", "nothing left waiting");
+  if (notice) await app.waitFor(async () => {
+    const shown = await wallet(app, "d.noticeMessage");
+    if (!notice.test(shown)) throw new Error(`no refusal shown: ${shown}`);
+  }, { timeout: 5000, interval: 250, description: "the notice" });
+}
+
+test("intents: lez.tokens.watch for a token that isn't on the chain is refused, and a notice says so", async (app) => {
+  await refusedToken(app, tokenParams(), "failed", new RegExp(`${PROBE} asked to list zXMR-1, but there is no such token`));
+});
+
+test("intents: lez.tokens.watch for another network is refused, and a notice says so", async (app) => {
+  await refusedToken(app, tokenParams({ chain: "lez:testnet" }), "failed",
+    new RegExp(`${PROBE} asked to list a token on another network than Local`));
+});
+
+test("intents: lez.tokens.watch with half a decimal is a bad request, and never shown", async (app) => {
+  await refusedToken(app, tokenParams({ decimals: 1.5 }), "bad_request");
 });
 
 run();

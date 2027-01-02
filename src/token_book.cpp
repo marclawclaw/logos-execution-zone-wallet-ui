@@ -45,6 +45,11 @@ const TokenBook::Token* TokenBook::listing(const QString& program, const QString
     return it == m_tokens.cend() ? nullptr : &*it;
 }
 
+bool TokenBook::lists(const Token& token) const {
+    const Token* known = listing(token.program, token.definition);
+    return known && known->sameAs(token) && known->symbol == token.symbol && known->decimals == token.decimals;
+}
+
 QString TokenBook::holdingProgramFor(const QString& program) const {
     for (const Token& t : m_tokens)
         if (t.program == program)
