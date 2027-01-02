@@ -16,6 +16,7 @@
 #include <QVector>
 
 #include "logos_module_context.h"
+#include "accounts_automate.h"
 #include "accounts_select.h"
 #include "deposit_requests.h"
 #include "intent_replies.h"
@@ -24,8 +25,8 @@
 struct LogosModules;
 
 // The LEZ app's intents, through intents_module: what its backend answers
-// (lez.choose_deposit_account, lez.accounts.select, lez.tokens.watch) and asks (blockchain.bridge, blockchain.receive_address,
-// basecamp.apps.launch). The backend owns one, forwards its slots and deliveries here, and shows
+// (lez.choose_deposit_account, lez.accounts.select, lez.accounts.automate, lez.tokens.watch) and asks
+// (blockchain.bridge, blockchain.receive_address, basecamp.apps.launch). The backend owns one, forwards its slots and deliveries here, and shows
 // what it reports; the view shows it. It reaches intents_module only, so tests/backend drives it
 // against a fake of that alone.
 class LezIntents : public QObject {
@@ -66,6 +67,19 @@ public:
     QString answerSelect(const QString& request, const QVector<accounts_select::Account>& picked);
     void declineSelect(const QString& request);
 
+    // lez.accounts.automate (src/accounts_automate.h), checked when it is delivered like the one above.
+    // The view is about to show `request`: "" to show it, "replaced" when it isn't the one waiting, and
+    // "account" when its account isn't a public one of this wallet (`owned`; answered failed).
+    QString presentAutomate(const QString& request, bool owned);
+    // The person allowed `request`: `start` sends the grant to its module, and returns why it can't ("" when
+    // it is on its way). "replaced" when `request` isn't the one waiting, else what `start` returned: on
+    // "" it waits no more, and finishAutomate() answers it; otherwise it still waits.
+    QString allowAutomate(const QString& request,
+                          const std::function<QString(const accounts_automate::Request&, const QString& requester)>& start);
+    // The module's answer came: granted with `data`, or failed when that is empty.
+    void finishAutomate(const QString& request, const QJsonObject& data);
+    void declineAutomate(const QString& request);
+
     // lez.tokens.watch (src/tokens_watch.h), checked when it is delivered and presented as
     // lez.accounts.select is.
     QString presentToken(const QString& request, const QString& networkKey);
@@ -102,6 +116,9 @@ signals:
     // purpose (the requester's words), whether it takes many accounts, and the chain it names.
     void selectRequestChanged(const QString& request, const QString& requester, const QString& purpose,
                               bool many, const QString& chain);
+    // The lez.accounts.automate request waiting for the person, "" when none, and the asking app.
+    void automateRequestChanged(const QString& request, const QString& requester,
+                                const accounts_automate::Request& asked);
     // The lez.tokens.watch request waiting, "" when none, and the asking app; tokenRequest() has
     // the rest.
     void tokenRequestChanged(const QString& request, const QString& requester);
@@ -125,7 +142,7 @@ private:
         std::function<void()> show;
     };
     void provide(Provided& p, const QString& intent, std::function<void()> show);
-    std::array<Provided*, 3> provided() { return {&m_deposit, &m_select, &m_token}; }
+    std::array<Provided*, 4> provided() { return {&m_deposit, &m_select, &m_automate, &m_token}; }
     // `dispatch` waits for the person; the one it replaces is answered.
     void take(Provided& p, const QString& dispatch, const QString& app, const QString& chain, qint64 expiresAt);
     // A request answered when it was delivered: nothing is shown.
@@ -171,10 +188,13 @@ private:
     void finishAsk(const QString& intent, const QString& outcome, const QJsonObject& data = {});
 
     LogosModules* m_modules = nullptr;
-    Provided m_deposit, m_select, m_token;
+    Provided m_deposit, m_select, m_automate, m_token;
     // The requests waiting, as they were checked.
     accounts_select::Request m_selectAsked;
+    accounts_automate::Request m_automateAsked;
     tokens_watch::Request m_tokenAsked;
+    // The lez.accounts.automate requests allowed whose module hasn't answered yet.
+    QSet<QString> m_automating;
     QElapsedTimer m_clock;
     // Deliveries taken and not handled yet: they are handled on the next turn of the event loop,
     // unless intents_module went away since they were taken (m_epoch moved).

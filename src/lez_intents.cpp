@@ -18,6 +18,7 @@ const QString kIntentsModule = QStringLiteral("intents_module");
 // Provided (metadata.json `provides`).
 const QString kChooseDepositIntent = QStringLiteral("lez.choose_deposit_account");
 const QString kSelectIntent = QStringLiteral("lez.accounts.select");
+const QString kAutomateIntent = QStringLiteral("lez.accounts.automate");
 const QString kTokenIntent = QStringLiteral("lez.tokens.watch");
 // Asked (metadata.json `uses`).
 const QString kBridgeIntent = QStringLiteral("blockchain.bridge");
@@ -64,6 +65,12 @@ LezIntents::LezIntents(QObject* parent) : QObject(parent) {
                                   QString::fromStdString(m_select.requests.requester()), m_selectAsked.purpose,
                                   m_selectAsked.many, m_selectAsked.chain);
     });
+    provide(m_automate, kAutomateIntent, [this] {
+        if (m_automate.requests.shown().empty())
+            m_automateAsked = {};
+        emit automateRequestChanged(QString::fromStdString(m_automate.requests.shown()),
+                                    QString::fromStdString(m_automate.requests.requester()), m_automateAsked);
+    });
     provide(m_token, kTokenIntent, [this] {
         if (m_token.requests.shown().empty())
             m_tokenAsked = {};
@@ -100,7 +107,9 @@ void LezIntents::attach(LogosModules* modules) {
 
 QString LezIntents::deliver(const QString& dispatch, const QString& intent, const QString& paramsJson,
                             const QString& requester) {
-    if ((intent != kChooseDepositIntent && intent != kSelectIntent && intent != kTokenIntent) || !m_modules)
+    const bool provided = intent == kChooseDepositIntent || intent == kSelectIntent || intent == kAutomateIntent
+                          || intent == kTokenIntent;
+    if (!provided || !m_modules)
         return QStringLiteral("{\"ok\":false}");
     // The close is done: the host may tear the backend down before an answer goes out, so it is
     // refused instead of taken.
@@ -142,6 +151,14 @@ QString LezIntents::deliver(const QString& dispatch, const QString& intent, cons
             }
             m_selectAsked = parsed.request;
             take(m_select, dispatch, app, parsed.request.chain, parsed.request.expiresAt);
+        } else if (intent == kAutomateIntent) {
+            const accounts_automate::Parsed parsed = accounts_automate::parse(paramsJson);
+            if (!parsed.error.isEmpty()) {
+                refuseAtOnce(m_automate, dispatch, app, parsed.error, parsed.why);
+                return;
+            }
+            m_automateAsked = parsed.request;
+            take(m_automate, dispatch, app, {}, 0);
         } else if (intent == kTokenIntent) {
             const tokens_watch::Parsed parsed = tokens_watch::parse(paramsJson, app, time);
             if (!parsed.error.isEmpty()) {
@@ -283,6 +300,41 @@ void LezIntents::declineSelect(const QString& request) {
     answer(m_select, m_select.requests.decline(request.toStdString()));
 }
 
+QString LezIntents::presentAutomate(const QString& request, bool owned) {
+    if (!isWaiting(m_automate, request))
+        return QStringLiteral("replaced");
+    if (owned)
+        return QString();
+    answer(m_automate, m_automate.requests.refuse(request.toStdString(), "failed",
+                                                  "the account is not a public one of this wallet"));
+    return QStringLiteral("account");
+}
+
+QString LezIntents::allowAutomate(const QString& request,
+                                  const std::function<QString(const accounts_automate::Request&, const QString&)>& start) {
+    if (!isWaiting(m_automate, request))
+        return QStringLiteral("replaced");
+    const QString why = start(m_automateAsked, QString::fromStdString(m_automate.requests.requester()));
+    if (!why.isEmpty())
+        return why;
+    m_automate.requests.answer(request.toStdString());
+    m_automating.insert(request);
+    shown(m_automate);
+    return QString();
+}
+
+void LezIntents::finishAutomate(const QString& request, const QJsonObject& data) {
+    // Answered as the app closed, or nobody waits any more.
+    if (!m_automating.remove(request))
+        return;
+    qInfo().noquote() << "phi_lez_wallet_ui:" << kAutomateIntent << "answered" << (data.isEmpty() ? "failed" : "granted");
+    respond(request, !data.isEmpty(), data, QStringLiteral("failed"));
+}
+
+void LezIntents::declineAutomate(const QString& request) {
+    answer(m_automate, m_automate.requests.decline(request.toStdString()));
+}
+
 QString LezIntents::presentToken(const QString& request, const QString& networkKey) {
     return present(m_token, request, networkKey);
 }
@@ -396,7 +448,7 @@ void LezIntents::restarted(bool gone) {
         return;
     qInfo() << "phi_lez_wallet_ui: intents_module went away; its requests are gone";
     // Delivered: no asker is left to answer, so the request waiting comes down unanswered.
-    std::size_t dropped = 0;
+    std::size_t dropped = std::exchange(m_automating, {}).size();
     for (Provided* p : provided()) {
         dropped += p->requests.forget();
         shown(*p);
@@ -437,6 +489,9 @@ LogosShutdown LezIntents::close() {
         sendAnswer(it.key(), it->ok, it->dataJson, it->error, it->attempt + 1, true);
     for (Provided* p : provided())
         answer(*p, p->requests.closeAll("the app closed"));
+    // Allowed, and its module hasn't answered: the grant is taken back (LezAutomation::stop()).
+    for (const QString& dispatch : std::exchange(m_automating, {}))
+        respond(dispatch, false, {}, QStringLiteral("cancelled"));
     for (auto it = m_asks.begin(); it != m_asks.end(); ++it) {
         // A reply still to come, replaced or not, is waited for and withdraws what intents_module
         // took (requested()); an open request is withdrawn now.

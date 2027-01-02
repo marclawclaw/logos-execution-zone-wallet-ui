@@ -13,6 +13,7 @@ const QString kTaken = QStringLiteral("{\"ok\":true}");
 const QString kRefused = QStringLiteral("{\"ok\":false}");
 const QString kChoose = QStringLiteral("lez.choose_deposit_account");
 const QString kSelect = QStringLiteral("lez.accounts.select");
+const QString kAutomate = QStringLiteral("lez.accounts.automate");
 const QString kHexB = QStringLiteral("01").repeated(32);
 const QString kBase58A = QStringLiteral("CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t");
 
@@ -26,6 +27,15 @@ QString selectParams(const QString &chain = QStringLiteral("lez:local"), const Q
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 const QString kHex = QStringLiteral("ab").repeated(32);
+
+// A lez.accounts.automate request, as zXMR sends it.
+QString automateParams(const QString &purpose = QStringLiteral("Register key images on time.")) {
+    return QString::fromUtf8(QJsonDocument(QJsonObject{{"purpose", purpose}, {"module", "zxmr_module"}, {"account", kHex},
+                                                       {"program", kHexB}, {"instructions", QJsonArray{"open_justification"}}})
+                                 .toJson(QJsonDocument::Compact));
+}
+// What the backend's grant says when it is on its way to the module.
+const auto kOnItsWay = [](const accounts_automate::Request &, const QString &) { return QString(); };
 
 QJsonObject target() {
     return QJsonObject{{"account_id", "CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t"},
@@ -45,6 +55,8 @@ class BackendTest : public QObject {
     QString selectRequest, selectRequester, selectPurpose, selectChain;
     QString tokenRequest;
     bool selectMany = false;
+    QString automateRequest, automateRequester;
+    accounts_automate::Request automateAsked;
     QList<QStringList> asks;  // intent, outcome, dataJson
 
     FakeIntents &intents() { return m->intents; }
@@ -69,6 +81,12 @@ class BackendTest : public QObject {
         QCOMPARE(in->deliver(dispatch, kSelect, params, from), kTaken);
         QTRY_COMPARE_WITH_TIMEOUT(selectRequest, dispatch, 5000);
     }
+    // A lez.accounts.automate request, waiting for the person.
+    void automating(const QString &dispatch) {
+        QCOMPARE(in->deliver(dispatch, kAutomate, automateParams(), "zxmr_ui_backend"), kTaken);
+        QTRY_COMPARE_WITH_TIMEOUT(automateRequest, dispatch, 5000);
+    }
+
     // A lez.tokens.watch request from zXMR, waiting for the person.
     void watching(const QString &dispatch, const QJsonObject &extra = {}) {
         QJsonObject o = extra;
@@ -92,7 +110,16 @@ private slots:
         selectPurpose.clear();
         selectChain.clear();
         selectMany = false;
+        automateRequest.clear();
+        automateRequester.clear();
+        automateAsked = {};
         asks.clear();
+        connect(in, &LezIntents::automateRequestChanged, this,
+                [this](const QString &r, const QString &who, const accounts_automate::Request &asked) {
+                    automateRequest = r;
+                    automateRequester = who;
+                    automateAsked = asked;
+                });
         connect(in, &LezIntents::selectRequestChanged, this,
                 [this](const QString &r, const QString &who, const QString &purpose, bool many, const QString &chain) {
                     selectRequest = r;
@@ -396,6 +423,98 @@ private slots:
         QCOMPARE(in->answerSelect("s1", {{kHex, ""}}), QStringLiteral("replaced"));
         intents().release();
         QTRY_COMPARE_WITH_TIMEOUT(closed, 1, 5000);
+    }
+
+    // ---- lez.accounts.automate ----
+
+    // It waits for the person with what it asked for; allowed, it is answered once the module took the grant.
+    void anAllowedAutomationAnswersOnceTheModuleTookIt() {
+        automating("a1");
+        QCOMPARE(automateRequester, QStringLiteral("zXMR"));
+        QCOMPARE(automateAsked.module, QStringLiteral("zxmr_module"));
+        QCOMPARE(in->presentAutomate("a1", true), QString());
+        QString granted, asker;
+        QCOMPARE(in->allowAutomate("a1", [&](const accounts_automate::Request &r, const QString &who) {
+            granted = r.account;
+            asker = who;
+            return QString();
+        }), QString());
+        QCOMPARE(granted, kHex);
+        QCOMPARE(asker, QStringLiteral("zXMR"));
+        QCOMPARE(automateRequest, QString());
+        QTest::qWait(50);
+        QCOMPARE(answers("a1"), 0);
+        in->finishAutomate("a1", QJsonObject{{"state", "granted"}, {"id", "g1"}});
+        QTRY_COMPARE_WITH_TIMEOUT(answers("a1"), 1, 5000);
+        QVERIFY(answer("a1").ok);
+        QCOMPARE(parse(answer("a1").dataJson).value("id").toString(), QStringLiteral("g1"));
+        // Allowed again, it starts nothing.
+        QCOMPARE(in->allowAutomate("a1", kOnItsWay), QStringLiteral("replaced"));
+    }
+
+    void anAutomationTheModuleDidNotTakeIsAnsweredFailed() {
+        automating("a1");
+        QCOMPARE(in->allowAutomate("a1", kOnItsWay), QString());
+        in->finishAutomate("a1", {});
+        QTRY_COMPARE_WITH_TIMEOUT(answers("a1"), 1, 5000);
+        QVERIFY(!answer("a1").ok);
+        QCOMPARE(answer("a1").error, QStringLiteral("failed"));
+    }
+
+    // A grant that couldn't start leaves the request waiting, to be allowed again or declined.
+    void anAutomationThatCouldNotStartStillWaits() {
+        automating("a1");
+        QCOMPARE(in->allowAutomate("a1", [](const accounts_automate::Request &, const QString &) { return QStringLiteral("unsaved"); }),
+                 QStringLiteral("unsaved"));
+        QCOMPARE(automateRequest, QStringLiteral("a1"));
+        in->declineAutomate("a1");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("a1"), 1, 5000);
+        QCOMPARE(answer("a1").error, QStringLiteral("cancelled"));
+    }
+
+    void aMalformedAutomationIsAnsweredAtOnce() {
+        QCOMPARE(in->deliver("a1", kAutomate, automateParams("two\nlines"), "zxmr_ui_backend"), kTaken);
+        QTRY_COMPARE_WITH_TIMEOUT(answers("a1"), 1, 5000);
+        QCOMPARE(answer("a1").error, QStringLiteral("bad_request"));
+        QCOMPARE(automateRequest, QString());
+    }
+
+    void anAutomationForAnAccountNotHereIsAnsweredFailed() {
+        automating("a1");
+        QCOMPARE(in->presentAutomate("a1", false), QStringLiteral("account"));
+        QTRY_COMPARE_WITH_TIMEOUT(answers("a1"), 1, 5000);
+        QCOMPARE(answer("a1").error, QStringLiteral("failed"));
+        QCOMPARE(automateRequest, QString());
+    }
+
+    // A newer one replaces the one waiting, but not one the person already allowed.
+    void aNewerAutomationReplacesOnlyTheOneWaiting() {
+        automating("a1");
+        QCOMPARE(in->allowAutomate("a1", kOnItsWay), QString());
+        automating("a2");
+        automating("a3");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("a2"), 1, 5000);
+        QCOMPARE(answer("a2").error, QStringLiteral("cancelled"));
+        QCOMPARE(in->allowAutomate("a2", kOnItsWay), QStringLiteral("replaced"));
+        QCOMPARE(answers("a1"), 0);
+        in->finishAutomate("a1", QJsonObject{{"id", "g1"}});
+        QTRY_COMPARE_WITH_TIMEOUT(answers("a1"), 1, 5000);
+        QVERIFY(answer("a1").ok);
+    }
+
+    // Closed with one waiting and one on its way: both are cancelled once, and the close ends.
+    void theCloseCancelsAutomations() {
+        automating("a1");
+        QCOMPARE(in->allowAutomate("a1", kOnItsWay), QString());
+        automating("a2");
+        QCOMPARE(int(in->close()), int(LogosShutdown::Asynchronous));
+        QTRY_COMPARE_WITH_TIMEOUT(closed, 1, 5000);
+        in->finishAutomate("a1", QJsonObject{{"id", "g1"}});
+        QTest::qWait(50);
+        for (const QString &dispatch : {QStringLiteral("a1"), QStringLiteral("a2")}) {
+            QCOMPARE(answers(dispatch), 1);
+            QCOMPARE(answer(dispatch).error, QStringLiteral("cancelled"));
+        }
     }
 
     // ---- lez.tokens.watch ----

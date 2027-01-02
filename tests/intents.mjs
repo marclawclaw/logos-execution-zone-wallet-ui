@@ -3,7 +3,9 @@
 // the chooser offers the LEZ app, it is picked, the person picks an account in the app's dialog,
 // and the probe reads the answer; without a deposit channel it is refused. The same for
 // lez.accounts.select (LIP 601): nothing is chosen to start with, the receipt names only the account
-// picked, and a request for another network, or one that is malformed, is refused. lez.tokens.watch is
+// picked, and a request for another network, or one that is malformed, is refused. And for
+// lez.accounts.automate: the sheet says what is asked, and with no module there to take the grant nothing is
+// granted, which Settings keeps saying until the module confirms. lez.tokens.watch is
 // refused the same way, and for a token that isn't on the chain. The other way round,
 // the LEZ app's backend asks for blockchain.receive_address and blockchain.bridge, the probe
 // answers them, and the view shows the outcome; basecamp.apps.launch goes to Basecamp itself. ui-tests open the probe beside this
@@ -445,6 +447,65 @@ test("intents: lez.accounts.select for something else is a bad request, and neve
   await askSelect(app, selectParams("lez:local", { schema: "lez.address.v1" }));
   expectEqual((await probeAnswer(app)).outcome, "error: bad_request", "the probe's outcome");
   expectEqual(await wallet(app, "selectAccountDialog.opened"), false, "the dialog");
+});
+
+const automateParams = (account, more = {}) => JSON.stringify({
+  purpose: "Register key images on time.", module: "no_such_module", account, program: HEX,
+  instructions: ["register_deposit_key_image", "open_justification"], ...more });
+async function askAutomate(app, params) {
+  await probe(app, `backend.ask("lez.accounts.automate", ${JSON.stringify(params)})`);
+  await choose(app, "lez.accounts.automate", APP);
+}
+async function automateSheetUp(app) {
+  await app.waitFor(async () => {
+    const s = JSON.parse(await wallet(app, `JSON.stringify({ shown: automatePrompt.shown, opened: automateAccountDialog.opened })`));
+    if (!s.opened || !s.shown) throw new Error(`${JSON.stringify(s)}; the probe: ${await probe(app, "backend.outcome")}`);
+  }, { timeout: 20000, interval: 250, description: "the automatic signing sheet" });
+}
+
+test("intents: lez.accounts.automate says what is asked, and Decline answers cancelled", async (app) => {
+  const account = await firstPublicAccount(app);
+  await askAutomate(app, automateParams(account));
+  await automateSheetUp(app);
+  expectEqual(await wallet(app, "automateAccountDialog.title"), "Let no_such_module sign by itself?", "the title");
+  expectEqual(await named(app, "automateRequester", "text"), PROBE, "who asks");
+  expectEqual(await named(app, "automateSteps", "text"), "register deposit key image, open justification", "the steps");
+  expectEqual(await wallet(app, "automateAccountDialog.account.accountId"), account, "the account shown");
+  await named(app, "automateDecline", "clicked()");
+  expectEqual((await probeAnswer(app)).outcome, "error: cancelled", "the probe's outcome");
+  expectEqual(await wallet(app, "root.backend.automationGrants.length"), 0, "grants");
+});
+
+test("intents: lez.accounts.automate, a module that isn't there is granted nothing, and is asked to confirm it", async (app) => {
+  const account = await firstPublicAccount(app);
+  await askAutomate(app, automateParams(account));
+  await automateSheetUp(app);
+  await named(app, "automateAllow", "clicked()");
+  expectEqual((await probeAnswer(app)).outcome, "error: failed", "the probe's outcome");
+  const grants = JSON.parse(await wallet(app, "JSON.stringify(root.backend.automationGrants)"));
+  expectEqual(grants.length, 1, "grants listed");
+  expectEqual(grants[0].state, "revoking", "its state");
+  expectEqual(grants[0].account, account, "its account");
+  await app.waitFor(async () => {
+    if (await wallet(app, "automateAccountDialog.visible") !== false) throw new Error("still on screen");
+    const notice = await wallet(app, "d.noticeMessage");
+    if (!/no_such_module didn't answer, so this was taken back/.test(notice)) throw new Error(notice);
+  }, { timeout: 10000, interval: 250, description: "the sheet to close, and the notice" });
+});
+
+test("intents: lez.accounts.automate for an account that isn't here is refused, and a notice says so", async (app) => {
+  await askAutomate(app, automateParams("0f".repeat(32)));
+  expectEqual((await probeAnswer(app)).outcome, "error: failed", "the probe's outcome");
+  expectEqual(await wallet(app, "automateAccountDialog.visible"), false, "the sheet");
+  const notice = await wallet(app, "d.noticeMessage");
+  if (!new RegExp(`${PROBE} asked to sign with an account this wallet doesn't have`).test(notice))
+    throw new Error(`no refusal shown: ${notice}`);
+});
+
+test("intents: lez.accounts.automate with a field it doesn't have is a bad request, and never shown", async (app) => {
+  await askAutomate(app, automateParams(HEX, { expiresAt: 1 }));
+  expectEqual((await probeAnswer(app)).outcome, "error: bad_request", "the probe's outcome");
+  expectEqual(await wallet(app, "automateAccountDialog.visible"), false, "the sheet");
 });
 
 // ---- lez.tokens.watch ----

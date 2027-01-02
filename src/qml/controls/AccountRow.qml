@@ -7,6 +7,7 @@ import Logos.Controls
 import Logos.Layouts
 import Logos.Icons
 import "../AccountOrder.js" as AccountOrder
+import "../Automation.js" as Automation
 import "../Base58.js" as Base58
 import "../Format.js" as Format
 import "../Tokens.js" as Tokens
@@ -25,6 +26,8 @@ Rectangle {
     property string balance: ""
     property bool isPublic: true
     property string keysJson: ""
+    // The grants that let a module sign with it by itself.
+    property var hotGrants: []
     // What it holds besides the native token (the account model's `tokens` role).
     property var tokens: []
     signal labelRequested(string accountId, bool isPublic)
@@ -208,6 +211,27 @@ Rectangle {
                 text: qsTr("and %1 more").arg(root.orderedTokens.length - root.tokenLines)
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: root.hotGrants.length > 0
+                spacing: Theme.spacing.small
+                LogosBadge {
+                    objectName: "lezAccountHot"
+                    Layout.alignment: Qt.AlignTop
+                    text: qsTr("Hot")
+                    color: Theme.palette.warning
+                }
+                LogosText {
+                    objectName: "lezAccountHotBy"
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    wrapMode: Text.Wrap
+                    text: Automation.summary(root.hotGrants)
+                    textFormat: Text.PlainText
+                    font.pixelSize: Theme.typography.secondaryText
+                }
             }
 
             RowLayout {

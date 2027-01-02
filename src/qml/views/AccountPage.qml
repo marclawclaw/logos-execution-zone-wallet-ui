@@ -8,6 +8,7 @@ import Logos.Icons
 import Logos.Layouts
 
 import "../controls"
+import "../Automation.js" as Automation
 import "../Format.js" as Format
 import "../Units.js" as Units
 
@@ -175,6 +176,15 @@ Item {
                 }
             }
 
+            LogosNotice {
+                objectName: "lezAccountPageHot"
+                Layout.fillWidth: true
+                readonly property var grants: root.row ? root.row.hotGrants : []
+                shown: grants.length > 0
+                severity: LogosNotice.Warning
+                title: qsTr("Hot: a module signs with this account by itself")
+                message: qsTr("%1. Revoke it in Settings.").arg(Automation.summary(grants))
+            }
             // Public accounts only: asking the chain what a private one holds would tell it whose it is.
             ColumnLayout {
                 objectName: "lezAccountPageTokens"

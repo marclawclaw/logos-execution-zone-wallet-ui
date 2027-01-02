@@ -1,6 +1,8 @@
 #include "LEZWalletBackend.h"
 
 #include <algorithm>
+#include <memory>
+#include <utility>
 #include <QAbstractItemModel>
 #include <QClipboard>
 #include <QCoreApplication>
@@ -23,6 +25,7 @@
 #include "logos_api_client.h"
 #include "logos_sdk.h"
 
+#include "accounts_automate.h"
 #include "accounts_select.h"
 #include "deposit_target.h"
 #include "explorer/explorer_data.h"
@@ -36,6 +39,8 @@ constexpr int SYNC_SEQUENCER_UNREACHABLE = 1;
 constexpr int SYNC_STALLED = 2;
 // A balance that didn't load is read again this much later.
 constexpr int BALANCE_RETRY_MS = 3000;
+// How long a module has to take an automation grant, or a revoke.
+constexpr int AUTOMATION_CALL_MS = 10000;
     const char SETTINGS_ORG[] = "Logos";
     const char SETTINGS_APP[] = "ExecutionZoneWalletUI";
     const char CONFIG_PATH_KEY[] = "configPath";
@@ -203,6 +208,9 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     setSelectPurpose(QString());
     setSelectMany(false);
     setSelectChain(QString());
+    setAutomateRequest(QString());
+    setAutomateRequester(QString());
+    setAutomationProblem(QString());
     setSelectPublic(false);
     setSelectPrivate(false);
     setTokenRequest(QString());
@@ -261,6 +269,22 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
                 setSelectPrivate(m_intents->selectAsked().privateKind);
                 setSelectRequest(request);
             });
+    connect(m_intents, &LezIntents::automateRequestChanged, this,
+            [this](const QString& request, const QString& requester, const accounts_automate::Request& asked) {
+                setAutomateRequester(requester);
+                setAutomateAsked({{QStringLiteral("purpose"), asked.purpose},
+                                  {QStringLiteral("module"), asked.module},
+                                  {QStringLiteral("account"), asked.account},
+                                  {QStringLiteral("program"), asked.program},
+                                  {QStringLiteral("instructions"), asked.instructions}});
+                setAutomateRequest(request);
+            });
+    m_automation = new LezAutomation([this](const QString& module, const QString& method, const QString& argument,
+                                            const LezAutomation::Reply& reply) { callModule(module, method, argument, reply); });
+    m_automation->setParent(this);
+    connect(m_automation, &LezAutomation::changed, this, &LEZWalletBackend::showAutomation);
+    // The grants name their accounts as the wallet does.
+    connect(m_accountModel, &QAbstractItemModel::modelReset, this, &LEZWalletBackend::showAutomation);
     connect(m_intents, &LezIntents::tokenRequestChanged, this, [this](const QString& request, const QString& requester) {
         setTokenOffered({});
         setTokenRequester(requester);
@@ -313,6 +337,8 @@ void LEZWalletBackend::onContextReady()
     });
 
     m_intents->attach(m_logos);
+    const QString dir = QString::fromStdString(instancePersistencePath());
+    m_automation->start(dir.isEmpty() ? QString() : QDir(dir).filePath(QStringLiteral("automation.json")));
 }
 
 // metadata.json's lez_networks, from this module's own metadata.json (the builder copies it
@@ -1251,6 +1277,95 @@ void LEZWalletBackend::declineSelectRequest(QString request)
     m_intents->declineSelect(request);
 }
 
+// The account is looked up as the request is shown, as that takes an open wallet. The wallet module is
+// asked when the list doesn't have it: a wallet just opened is listed a moment later.
+bool LEZWalletBackend::ownsPublicAccount(const QString& accountIdHex)
+{
+    if (const LEZWalletAccountEntry* account = m_accountModel->find(accountIdHex))
+        return account->isPublic;
+    for (const QVariant& v : m_logos->lez_core.list_accounts()) {
+        const QVariantMap account = v.toMap();
+        if (account.value(QStringLiteral("is_public"), true).toBool()
+            && account.value(QStringLiteral("account_id")).toString().compare(accountIdHex, Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    return false;
+}
+
+QString LEZWalletBackend::presentAutomateRequest(QString request)
+{
+    if (request.isEmpty() || request != automateRequest())
+        return QStringLiteral("replaced");
+    return m_intents->presentAutomate(request, ownsPublicAccount(automateAsked().value(QStringLiteral("account")).toString()));
+}
+
+QString LEZWalletBackend::allowAutomateRequest(QString request, qlonglong expiresAt)
+{
+    return m_intents->allowAutomate(request, [&](const accounts_automate::Request& asked, const QString& requester) {
+        return m_automation->allow(asked, requester, expiresAt, [this, request, asked, expiresAt](const QString& error, const QString& id) {
+            m_intents->finishAutomate(request, error.isEmpty() ? accounts_automate::granted(asked, id, expiresAt) : QJsonObject());
+            emit automateAnswered(request, error);
+        });
+    });
+}
+
+void LEZWalletBackend::declineAutomateRequest(QString request)
+{
+    m_intents->declineAutomate(request);
+}
+
+void LEZWalletBackend::revokeAutomation(QString id) { m_automation->revoke(id); }
+void LEZWalletBackend::dismissAutomation(QString id) { m_automation->dismiss(id); }
+
+void LEZWalletBackend::showAutomation()
+{
+    QVariantList grants;
+    for (const QVariant& v : m_automation->list()) {
+        QVariantMap grant = v.toMap();
+        const LEZWalletAccountEntry* account = m_accountModel->find(grant.value(QStringLiteral("account")).toString());
+        grant.insert(QStringLiteral("name"), account ? account->name : QString());
+        grants.append(grant);
+    }
+    setAutomationGrants(grants);
+    const QStringList kept = m_automation->keptAside();
+    setAutomationProblem(!kept.isEmpty() ? tr("The record of what may sign by itself couldn't be read, so a module may still be "
+                                              "signing that isn't listed here. Turn automatic signing off in the apps you "
+                                              "allowed, then delete %1.").arg(kept.join(QStringLiteral(", ")))
+                         : m_automation->unsaved() ? tr("The last change to what may sign by itself couldn't be saved yet. Keep this "
+                                                        "app open: it tries again every 30 seconds.")
+                         : QString());
+}
+
+// Asked of the module by its name, as no contract for it is built in here. It waits for the module
+// without holding this thread, which a plain call to one that went away does; and it always ends, in
+// time, with one reply.
+void LEZWalletBackend::callModule(const QString& module, const QString& method, const QString& argument,
+                                  const LezAutomation::Reply& reply)
+{
+    LogosAPIClient* client = m_logosAPI->getClient(module);
+    const auto ended = std::make_shared<bool>(false);
+    const auto end = [this, ended, reply](const QString& json) {
+        if (!std::exchange(*ended, true))
+            QTimer::singleShot(0, this, [reply, json] { reply(json); });
+    };
+    const quint64 waiting = client->whenObjectAvailable(module, [=](bool ready) {
+        if (*ended)
+            return;
+        if (!ready) {
+            end(QString());
+            return;
+        }
+        client->invokeRemoteMethodAsync(module, method, QVariantList{argument},
+            [end](QVariant answer, const logos::CallError& error) { end(error.ok() ? answer.toString() : QString()); },
+            Timeout(AUTOMATION_CALL_MS));
+    });
+    QTimer::singleShot(AUTOMATION_CALL_MS, this, [client, waiting, end] {
+        client->cancelEventSubscription(waiting);
+        end(QString());
+    });
+}
+
+
 QString LEZWalletBackend::presentTokenRequest(QString request)
 {
     const QString why = m_intents->presentToken(request, networkKey());
@@ -1360,5 +1475,6 @@ LogosShutdown LEZWalletBackend::aboutToUnload()
         m_explorerShutDown = true;
         m_explorer->shutdown();
     }
+    m_automation->stop();
     return m_intents->close();
 }

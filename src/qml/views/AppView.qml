@@ -66,6 +66,10 @@ Item {
     property string explorerDefaultConfig: ""
     property var explorerSettingsReply: ({})
 
+    // What the person let sign by itself: see LEZWalletBackend.rep's automationGrants and automationProblem.
+    property var automationGrants: []
+    property string automationProblem: ""
+
     // --- outputs ---
     signal createPublicAccountRequested
     signal createPrivateAccountRequested
@@ -91,6 +95,8 @@ Item {
     signal viewAccountInExplorerRequested(string accountIdBase58)
     signal explorerSaveRequested(string json)
     signal explorerResetCacheRequested()
+    signal revokeAutomationRequested(string id)
+    signal dismissAutomationRequested(string id)
     // A tab the page wants shown, e.g. Send from an account's page.
     signal tabRequested(string key)
     // Settings: the deposit channel for a network that isn't a preset (64 hex, or "" to clear).
@@ -132,6 +138,9 @@ Item {
                 lastSyncedBlock: root.lastSyncedBlock
                 currentBlockHeight: root.currentBlockHeight
                 syncProblem: root.syncProblem
+                automationGrants: root.automationGrants
+                automationProblem: root.automationProblem
+                onDismissAutomationRequested: id => root.dismissAutomationRequested(id)
                 creatingPublic: root.creatingPublicAccount
                 creatingPrivate: root.creatingPrivateAccount
                 onCreatePublicAccountRequested: root.createPublicAccountRequested()
@@ -279,6 +288,10 @@ Item {
                     onDepositChannelSaveRequested: channelIdHex => root.depositChannelSaveRequested(channelIdHex)
                     sequencerAddr: root.sequencerAddr
                     storagePath: root.storagePath
+                    automationGrants: root.automationGrants
+                    automationProblem: root.automationProblem
+                    onRevokeAutomationRequested: id => root.revokeAutomationRequested(id)
+                    onDismissAutomationRequested: id => root.dismissAutomationRequested(id)
                     explorerIndexerUrl: root.explorerIndexerUrl
                     explorerChannelId: root.explorerChannelId
                     explorerConfigText: root.explorerConfigText

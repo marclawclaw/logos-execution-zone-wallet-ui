@@ -14,6 +14,7 @@
 #include "explorer/ExplorerService.h"
 #include "LEZWalletAccountModel.h"
 #include "network_presets.h"
+#include "lez_automation.h"
 #include "lez_intents.h"
 #include "token_book.h"
 #include "token_holdings.h"
@@ -42,8 +43,8 @@ public:
     void onContextReady() override;
 
     /// intents_module's delivery, through the generated glue, which takes it from intents_module
-    /// only: lez.choose_deposit_account, lez.accounts.select and lez.tokens.watch, which wait for
-    /// the person (depositRequest, selectRequest, tokenRequest). LezIntents keeps them.
+    /// only: lez.choose_deposit_account, lez.accounts.select, lez.accounts.automate and lez.tokens.watch,
+    /// which wait for the person (depositRequest, selectRequest, automateRequest, tokenRequest). LezIntents keeps them.
     QString deliver(const QString& dispatch, const QString& intent, const QString& paramsJson,
                     const QString& requester);
 
@@ -96,6 +97,11 @@ public slots:
     QString presentSelectRequest(QString request) override;
     QString answerSelectRequest(QString request, QString accountIdsJson) override;
     void declineSelectRequest(QString request) override;
+    QString presentAutomateRequest(QString request) override;
+    QString allowAutomateRequest(QString request, qlonglong expiresAt) override;
+    void declineAutomateRequest(QString request) override;
+    void revokeAutomation(QString id) override;
+    void dismissAutomation(QString id) override;
     QString presentTokenRequest(QString request) override;
     QString answerTokenRequest(QString request) override;
     void declineTokenRequest(QString request) override;
@@ -175,6 +181,12 @@ private:
 
     // ---- intents ----
     LezIntents* m_intents = nullptr;
+    // The automation grants, and the calls that hand them to their modules.
+    LezAutomation* m_automation = nullptr;
+    void callModule(const QString& module, const QString& method, const QString& argument,
+                    const LezAutomation::Reply& reply);
+    void showAutomation();
+    bool ownsPublicAccount(const QString& accountIdHex);
     // A public account of this wallet: its deposit target, {account_id, account_id_hex,
     // key_commitment_hex, deposit_code, channel_id, sequencer?}. Empty when it isn't one, its key
     // couldn't be read, or the network has no deposit channel.

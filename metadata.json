@@ -42,6 +42,21 @@
        {"name": "state", "type": "string", "required": true},
        {"name": "accounts", "type": "array", "required": true}
      ]},
+    {"intent": "lez.accounts.automate",
+     "params": [
+       {"name": "purpose", "type": "string", "required": true},
+       {"name": "module", "type": "string", "required": true},
+       {"name": "account", "type": "string", "required": true},
+       {"name": "program", "type": "string", "required": true},
+       {"name": "instructions", "type": "array", "required": true}
+     ],
+     "result": [
+       {"name": "state", "type": "string", "required": true},
+       {"name": "id", "type": "string", "required": true},
+       {"name": "module", "type": "string", "required": true},
+       {"name": "account", "type": "string", "required": true},
+       {"name": "expiresAt", "required": true}
+     ]},
     {"intent": "lez.tokens.watch",
      "params": [
        {"name": "purpose", "type": "string", "required": true},

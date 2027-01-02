@@ -7,6 +7,8 @@ import Logos.Theme
 import Logos.Controls
 import Logos.Layouts
 
+import "../Automation.js" as Automation
+
 // Settings, as form fields like Send and Bridge: the wallet's network and file (set when it
 // was created, shown so they can be checked), how to use another wallet or network, and the
 // Explorer's settings.
@@ -45,6 +47,12 @@ ColumnLayout {
     property string explorerConfigText: ""
     property string explorerDefaultConfig: ""
     property var explorerSettingsReply: ({})
+
+    // What the person let sign by itself, and what is wrong with the record of it ("" for nothing).
+    property var automationGrants: []
+    property string automationProblem: ""
+    signal revokeAutomationRequested(string id)
+    signal dismissAutomationRequested(string id)
 
     signal explorerSaveRequested(string json)
     signal explorerResetCacheRequested()
@@ -128,6 +136,63 @@ ColumnLayout {
         help: qsTr("Where this wallet is kept on this computer.")
         Value {
             value: root.storagePath
+        }
+    }
+
+    LogosFormField {
+        objectName: "lezSettingsAutomation"
+        Layout.fillWidth: true
+        label: qsTr("Automatic signing")
+        help: root.automationGrants.length > 0
+              ? qsTr("Revoking stops what a module does from now on, not what it already sent.")
+              : qsTr("No module signs by itself. An app asks for it, and you allow it here.")
+        error: root.automationProblem
+        ColumnLayout {
+            spacing: Theme.spacing.medium
+            Repeater {
+                model: root.automationGrants
+                RowLayout {
+                    id: grantRow
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.small
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.tiny
+                        LogosText {
+                            objectName: "lezAutomationGrant"
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            text: qsTr("%1 with %2, %3").arg(grantRow.modelData.module)
+                                                        .arg(Automation.accountOf(grantRow.modelData))
+                                                        .arg(Automation.when(grantRow.modelData))
+                        }
+                        LogosText {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            color: Theme.palette.textSecondary
+                            font.pixelSize: Theme.typography.secondaryText
+                            text: grantRow.modelData.state === "revoking"
+                                  ? qsTr("%1 hasn't confirmed that it stopped. It is asked again until it does, while this app is open.").arg(grantRow.modelData.module)
+                                  : grantRow.modelData.state === "ended"
+                                  ? qsTr("To renew it, ask again from %1.").arg(grantRow.modelData.requester)
+                                  : qsTr("May send: %1").arg(Automation.steps(grantRow.modelData.instructions))
+                        }
+                    }
+                    LogosButton {
+                        readonly property bool live: grantRow.modelData.state === "live"
+                        objectName: live ? "lezAutomationRevoke" : "lezAutomationDismiss"
+                        Layout.alignment: Qt.AlignTop
+                        visible: grantRow.modelData.state !== "revoking"
+                        compact: true
+                        text: live ? qsTr("Revoke") : qsTr("Dismiss")
+                        onClicked: live ? root.revokeAutomationRequested(grantRow.modelData.id)
+                                        : root.dismissAutomationRequested(grantRow.modelData.id)
+                    }
+                }
+            }
         }
     }
 

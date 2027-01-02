@@ -479,7 +479,8 @@ Rectangle {
 
     // Other apps' requests, each intent's in its own dialog, one dialog at a time.
     readonly property bool promptsBlocked: !root.ready || !d.appShown || receiveDepositDialog.visible
-                                           || selectAccountDialog.visible || listTokenDialog.visible
+                                           || selectAccountDialog.visible || automateAccountDialog.visible
+                                           || listTokenDialog.visible
 
     // Another app asks where a deposit from the Logos Blockchain should land
     // (lez.choose_deposit_account). The person picks a public account, and the answer carries its
@@ -532,6 +533,71 @@ Rectangle {
         }
     }
 
+    // Another app asks the person to let a module sign with one of their accounts by itself
+    // (lez.accounts.automate). A newer request never takes the sheet over, so Allow answers what the
+    // person read.
+    RequestPrompt {
+        id: automatePrompt
+        objectName: "automatePrompt"
+        dialog: automateAccountDialog
+        // Allowed, it waits in the backend no more: the sheet stays until the module answered.
+        request: automateAccountDialog.busy && root.ready ? automatePrompt.shown
+               : root.backend ? root.backend.automateRequest : ""
+        requester: root.backend ? root.backend.automateRequester : ""
+        blocked: root.promptsBlocked
+        takesOver: false
+        function present(request, done, failed) {
+            logos.watch(root.backend.presentAutomateRequest(request), done, failed)
+        }
+        function decline(request) { root.backend?.declineAutomateRequest(request) }
+        function fill() {
+            automateAccountDialog.requesterName = automatePrompt.requester
+            automateAccountDialog.asked = root.backend.automateAsked
+        }
+        onRefused: (code, requester) => {
+            if (code === "account")
+                d.showNotice(LogosNotice.Warning,
+                             qsTr("%1 asked to sign with an account this wallet doesn't have, so it was refused.")
+                                 .arg(requester.length > 0 ? requester : qsTr("An app")))
+        }
+
+        function allow(expiresAt) {
+            const req = shown
+            logos.watch(root.backend.allowAutomateRequest(req, expiresAt),
+                function (why) {
+                    if (req !== shown || why === "") return     // on its way: answered() ends it
+                    automateAccountDialog.fail(why === "expiry" ? qsTr("That end has passed. Decline, and ask again.")
+                                             : why === "unsaved" ? qsTr("This couldn't be saved on this computer, so nothing was allowed.")
+                                             : qsTr("This request is over. Ask again from %1.").arg(automateAccountDialog.appName))
+                },
+                function (err) { if (req === shown) automateAccountDialog.fail(qsTr("Error: %1").arg(err)) })
+        }
+
+        // The module answered, or didn't in time.
+        function answered(req, outcome) {
+            if (req === shown && automateAccountDialog.busy)
+                automateAccountDialog.finish()
+            if (outcome === "refused")
+                d.showNotice(LogosNotice.Error, qsTr("%1 refused this, so nothing new was allowed.")
+                                                    .arg(automateAccountDialog.moduleName))
+            else if (outcome === "no_reply")
+                d.showNotice(LogosNotice.Error, qsTr("%1 didn't answer, so this was taken back. Settings shows it until the module confirms that.")
+                                                    .arg(automateAccountDialog.moduleName))
+        }
+    }
+
+    Connections {
+        target: root
+        // Whoever was to say that the module answered is gone: nothing keeps the sheet waiting.
+        function onReadyChanged() { if (!root.ready) automateAccountDialog.busy = false }
+    }
+
+    Connections {
+        target: root.backend
+        ignoreUnknownSignals: true
+        function onAutomateAnswered(request, outcome) { automatePrompt.answered(request, outcome) }
+    }
+
     // Another app asks the person to list a token (lez.tokens.watch). The backend first asks the
     // chain whether the token is there, and answers by itself when it isn't, or is listed the same
     // already. A newer request waits for its own check, so an open dialog closes for it.
@@ -582,6 +648,14 @@ Rectangle {
             (request, done, failed) => logos.watch(root.backend.answerSelectRequest(request, accountIdsJson), done, failed),
             code => code === "unknown" || code === "invalid" ? qsTr("That choice isn't possible. Choose again.") : "")
         onDeclined: selectPrompt.declineShown()
+    }
+
+    AutomateAccountDialog {
+        id: automateAccountDialog
+        publicAccountModel: root.publicAccountModel
+        grants: root.backend ? root.backend.automationGrants : []
+        onAllowed: (expiresAt) => automatePrompt.allow(expiresAt)
+        onDeclined: automatePrompt.declineShown()
     }
 
     ListTokenDialog {
@@ -1233,6 +1307,10 @@ Rectangle {
                 explorerSettingsReply: explorerStore.settingsReply
                 onExplorerSaveRequested: (json) => explorerStore.saveSettings(json)
                 onExplorerResetCacheRequested: explorerStore.resetCache()
+                automationGrants: root.backend ? root.backend.automationGrants : []
+                automationProblem: root.backend ? root.backend.automationProblem : ""
+                onRevokeAutomationRequested: (id) => { if (root.backend) root.backend.revokeAutomation(id) }
+                onDismissAutomationRequested: (id) => { if (root.backend) root.backend.dismissAutomation(id) }
                 bridgeInNote: bridgeIn.note
                 bridgeInNoteIsError: bridgeIn.noteIsError
                 onAccountInfoWanted: (accountIdHex) => accountInfoStore.want(accountIdHex)

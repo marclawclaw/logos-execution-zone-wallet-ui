@@ -204,6 +204,36 @@ class LEZWalletBackend
     // The person closed the dialog: answered cancelled.
     SLOT(void declineSelectRequest(QString request))
 
+    // A lez.accounts.automate request waiting for the person: another app asks to let a module sign some
+    // steps of one program with one public account, by itself. Its id ("" when none waits), the asking app,
+    // and what it asks: {purpose (the requester's own words, to be shown as such), module, account (hex),
+    // program (hex), instructions (names)}. Shown once the wallet is open; a malformed one never is.
+    PROP(QString automateRequest READONLY)
+    PROP(QString automateRequester READONLY)
+    PROP(QVariantMap automateAsked READONLY)
+    // The view is about to show `request`: "" to show it; "account" when its account is not one of this
+    // wallet's public ones (it was answered failed); "replaced" when it isn't the one waiting any more.
+    SLOT(QString presentAutomateRequest(QString request))
+    // The person allows it until `expiresAt`, the end the view showed (seconds since the epoch, 0 for no
+    // end date). "" when the grant is on its way to the module: automateAnswered says how it ended.
+    // "replaced" when `request` isn't the one waiting any more; "expiry" when that time has passed and
+    // "unsaved" when the grant can't be recorded here (both leave it waiting, and nothing was sent).
+    SLOT(QString allowAutomateRequest(QString request, qlonglong expiresAt))
+    // outcome: "" granted; "refused", the module said no; "no_reply", it didn't answer in time. Without "",
+    // nothing is granted, and the grant is taken back in case the module holds it.
+    SIGNAL(automateAnswered(QString request, QString outcome))
+    // The person declined: answered cancelled.
+    SLOT(void declineAutomateRequest(QString request))
+    // What the person allowed, oldest first: {id, module, account (hex), name (the account's, "" for
+    // none), program, instructions, requester, grantedAt, expiresAt (0 for no end date), state, endsSoon (within
+    // 14 days)}. state: "live"; "revoking", taken back but not yet acknowledged by the module; "ended",
+    // listed until dismissed or granted again.
+    PROP(QVariantList automationGrants READONLY)
+    // What is wrong with the record of them, in words; "" for nothing.
+    PROP(QString automationProblem READONLY)
+    SLOT(void revokeAutomation(QString id))
+    SLOT(void dismissAutomation(QString id))
+
     // A lez.tokens.watch request waiting for the person, as above: another app asks to list a token,
     // so the wallet shows its symbol and decimals, which the chain doesn't have.
     PROP(QString tokenRequest READONLY)

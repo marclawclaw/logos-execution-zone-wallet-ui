@@ -29,6 +29,8 @@ Item {
         }
     }
 
+    SignalSpy { id: dismissedSpy; signalName: "dismissAutomationRequested" }
+
     TestCase {
         id: test
         name: "AccountsPanel"
@@ -207,6 +209,43 @@ Item {
             for (let i = 0; i < parent.children.length; ++i)
                 if (findText(parent.children[i], text)) return true
             return false
+        }
+
+        function grant(id, account, state, endsSoon) {
+            return { id: id, module: "zxmr_module", account: account, name: "Savings", requester: "zxmr_ui",
+                     instructions: [], expiresAt: 1806624000, state: state, endsSoon: endsSoon }
+        }
+        // Hot while a module may sign with it, a revoke not yet confirmed included; no longer once it ended.
+        function test_a_granted_account_is_hot_and_names_its_module() {
+            const hot = id => findChild(panel.rowFor(id), "lezAccountHot").visible
+            const by = id => findChild(panel.rowFor(id), "lezAccountHotBy").text
+            compare(hot(host.savings), false)
+            panel.automationGrants = [grant("g1", host.savings, "live", false)]
+            compare(hot(host.savings), true)
+            compare(by(host.savings), "zxmr_module, until " + Qt.formatDate(new Date(1806624000000), "d MMMM yyyy"))
+            compare(hot(host.rent), false)
+            panel.automationGrants = [grant("g1", host.savings, "revoking", false)]
+            compare(by(host.savings), "zxmr_module, revoked, but not confirmed yet")
+            panel.automationGrants = [grant("g1", host.savings, "ended", false)]
+            compare(hot(host.savings), false)
+        }
+        function test_an_end_is_said_before_and_after() {
+            compare(findChild(panel, "lezAutomationEnd"), null)
+            panel.automationGrants = [grant("g1", host.savings, "live", false), grant("g2", host.rent, "revoking", false)]
+            compare(findChild(panel, "lezAutomationEnd"), null)
+            panel.automationGrants = [grant("g1", host.savings, "live", true)]
+            const soon = item("lezAutomationEnd")
+            compare(soon.title, "zxmr_module soon stops signing with Savings by itself")
+            verify(soon.message.indexOf("ask again from zxmr_ui") > 0, soon.message)
+            compare(soon.closable, false)
+            panel.automationGrants = [grant("g1", host.savings, "ended", false)]
+            const ended = item("lezAutomationEnd")
+            compare(ended.title, "zxmr_module no longer signs with Savings by itself")
+            dismissedSpy.target = panel
+            verify(waitForPolish(host.Window.window))
+            mouseClick(ended.closeButtonItem)
+            compare(dismissedSpy.count, 1)
+            compare(dismissedSpy.signalArguments[0][0], "g1")
         }
 
         // What the app gets in a 390 px window beside Basecamp's sidebar.
