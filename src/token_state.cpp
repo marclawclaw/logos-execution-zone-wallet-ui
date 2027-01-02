@@ -205,7 +205,8 @@ QByteArray ataCreateMessage(const QString& tokenProgram, const QString& owner, c
 }
 
 bool validSymbol(const QString& symbol) {
-    return !symbol.isEmpty() && symbol.size() <= kMaxSymbol && symbol == symbol.trimmed() && symbol == shownName(symbol);
+    return !symbol.isEmpty() && symbol.size() <= kMaxSymbol && symbol == symbol.trimmed() && symbol == shownName(symbol)
+           && !symbol.front().isDigit() && symbol.compare(NATIVE_SYMBOL, Qt::CaseInsensitive) != 0;
 }
 
 bool validDecimals(int decimals) { return decimals >= 0 && decimals <= kMaxDecimals; }

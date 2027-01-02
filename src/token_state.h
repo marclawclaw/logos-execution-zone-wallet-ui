@@ -72,7 +72,11 @@ QByteArray ataTransferMessage(const QString& tokenProgram, const QString& defini
 // ata_core::Message::Create, which anyone may send and which keeps a holding that exists.
 QByteArray ataCreateMessage(const QString& tokenProgram, const QString& owner, const QString& definition);
 
-// A symbol an app may give a token: 1 to 16 printable characters, trimmed.
+// The native token's name, as src/qml/Units.js has it.
+inline const QString NATIVE_SYMBOL = QStringLiteral("TestToken");
+
+// A symbol an app may give a token: 1 to 16 printable characters, trimmed. Not the native token's,
+// in any case, and not one that starts with a digit: it would read as part of the amount.
 bool validSymbol(const QString& symbol);
 bool validDecimals(int decimals);
 

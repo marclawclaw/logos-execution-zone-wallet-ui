@@ -43,7 +43,7 @@ Check read(const QString& paramsJson, qint64 nowSecs, Request& r) {
         return bad;
     r.token.symbol = token.value(QStringLiteral("symbol")).toString();
     if (!token_state::validSymbol(r.token.symbol))
-        return badRequest(QStringLiteral("token.symbol is not 1 to 16 printable characters"));
+        return badRequest(QStringLiteral("token.symbol is not 1 to 16 printable characters, starts with a digit or is the native token's"));
     const QJsonValue decimals = token.value(QStringLiteral("decimals"));
     if (!decimals.isDouble() || decimals.toDouble() != std::floor(decimals.toDouble())
         || !token_state::validDecimals(decimals.toInt(-1)))

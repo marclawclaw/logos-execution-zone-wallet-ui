@@ -2,6 +2,7 @@
 // (src/tokens_watch.*), with Qt Core alone.
 #include <QtTest>
 
+#include "token_state.h"
 #include "tokens_watch.h"
 #include "wallet_request.h"
 
@@ -83,6 +84,9 @@ private slots:
         row("a symbol with a line break", "symbol", "a\nb");
         row("a symbol that turns the text around", "symbol", QString::fromUtf8("a\u202eb"));
         row("a symbol with space around it", "symbol", " zXMR");
+        row("the native token's symbol", "symbol", "TestToken");
+        row("the native token's symbol in another case", "symbol", "TESTTOKEN");
+        row("a symbol that starts with a digit", "symbol", "1zXMR");
         row("decimals as text", "decimals", "12");
         row("half a decimal", "decimals", 12.5);
         row("31 decimals", "decimals", 31);
@@ -95,6 +99,12 @@ private slots:
         QJsonObject t = token();
         if (value.isUndefined()) t.remove(field); else t[field] = value;
         QCOMPARE(parsed(params(t)).error, QStringLiteral("bad_request"));
+    }
+
+    void theNativeSymbolIsTheOneTheViewShows() {
+        QFile units(QStringLiteral(UNITS_JS));
+        QVERIFY(units.open(QIODevice::ReadOnly));
+        QVERIFY(units.readAll().contains(QStringLiteral("var SYMBOL = \"%1\"").arg(token_state::NATIVE_SYMBOL).toUtf8()));
     }
 
     void theRestOfARequestIsCheckedToo() {

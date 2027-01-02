@@ -38,6 +38,7 @@ add_executable(wallet_request_test
     ${SRC}/tokens_watch.cpp
     ${SRC}/token_state.cpp)
 target_include_directories(wallet_request_test PRIVATE ${SRC})
+target_compile_definitions(wallet_request_test PRIVATE UNITS_JS="${SRC}/qml/Units.js")
 target_link_libraries(wallet_request_test PRIVATE Qt6::Core Qt6::Test)
 
 # The token and ATA programs' state, addresses and messages: Qt Core alone.
