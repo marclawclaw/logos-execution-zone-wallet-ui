@@ -42,7 +42,7 @@ private slots:
         QCOMPARE(p.request.purpose, QStringLiteral("Choose the account the curator acts as."));
         QCOMPARE(p.request.chain, QStringLiteral("lez:local"));
         QVERIFY(!p.request.many);
-        QCOMPARE(p.request.id, QString());
+        QVERIFY(p.request.publicKind && !p.request.privateKind);
         QCOMPARE(p.request.expiresAt, qint64(0));
     }
 
@@ -63,18 +63,24 @@ private slots:
         const Parsed p = parsed(o);
         QCOMPARE(p.error, QString());
         QVERIFY(p.request.many);
-        QCOMPARE(p.request.id, QStringLiteral("account"));
     }
 
-    // Private accounts are not offered: with both kinds the public ones are, private alone fails
-    // (nothing is shown, nothing said about what the wallet holds).
-    void kindsWithoutPublicAreFailed() {
-        QJsonObject e = effect();
-        e["kinds"] = QJsonArray{"private"};
-        const Parsed p = parsed(params(e));
-        QCOMPARE(p.error, QStringLiteral("failed"));
-        e["kinds"] = QJsonArray{"public", "private"};
-        QCOMPARE(parsed(params(e)).error, QString());
+    // A private account is named by its address, so one is offered only to a request with id: "account". By
+    // handle, both kinds get the public ones, and private alone fails with nothing shown.
+    void privateAccountsAreOfferedByTheirAddressOnly() {
+        const auto kinds = [](const QJsonArray &asked, const char *id) {
+            QJsonObject e = effect();
+            e["kinds"] = asked;
+            if (id) e["id"] = id;
+            const Parsed p = parsed(params(e));
+            return QVariantList{p.error, p.request.publicKind, p.request.privateKind};
+        };
+        QCOMPARE(kinds({"public", "private"}, "account"), (QVariantList{"", true, true}));
+        QCOMPARE(kinds({"private"}, "account"), (QVariantList{"", false, true}));
+        QCOMPARE(kinds({"public"}, "account"), (QVariantList{"", true, false}));
+        QCOMPARE(kinds({"public", "private"}, nullptr), (QVariantList{"", true, false}));
+        QCOMPARE(kinds({"private"}, nullptr).first(), QVariant("failed"));
+        QCOMPARE(kinds({"private"}, "handle").first(), QVariant("failed"));
     }
 
     // A value that does not parse is bad_request, never guessed.
@@ -209,6 +215,21 @@ private slots:
                  (QJsonObject{{"ref", "lez:local:" + kBase58A}, {"kind", "public"}, {"label", "Savings"}}));
         // Exactly the fields the LIP lists, nothing else (no balance, no count, no other account).
         QCOMPARE(rc.keys(), (QStringList{"accounts", "disclosed", "effect", "refs", "state"}));
+    }
+
+    // A private account's entry says so and holds no keys: its key group shares them. A kind the request
+    // doesn't take is no receipt.
+    void theReceiptSaysThatAnAccountIsPrivate() {
+        QJsonObject e = effect();
+        e["kinds"] = QJsonArray{"private"};
+        e["id"] = "account";
+        const Request r = parsed(params(e)).request;
+        QCOMPARE(receipt(r, {{kHexA, "Hidden", true}}).value("accounts").toArray().at(0).toObject(),
+                 (QJsonObject{{"ref", "lez:local:" + kBase58A}, {"kind", "private"}, {"label", "Hidden"}}));
+        QString error;
+        QVERIFY(receipt(r, {{kHexA, "Savings"}}, &error).isEmpty());
+        QVERIFY(error.contains("kind"));
+        QVERIFY(receipt(parsed(params()).request, {{kHexA, "Hidden", true}}).isEmpty());
     }
 
     // The ref is on the chain the requester named, so a receipt answers the request it came with.

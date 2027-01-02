@@ -85,7 +85,7 @@ RequestDialog {
             font.pixelSize: Theme.typography.secondaryText
             text: qsTr("The wallet will show this token by the symbol and decimals %1 gives, as “Listed by %1”. "
                        + "Agree only if you trust %1: anyone can make a token with the same name.").arg(root.app)
-                  + (root.networkName.length > 0 ? " " + qsTr("Network: %1.").arg(root.networkName) : "")
+                  + (root.networkName.length > 0 ? " " + qsTr("%1.").arg(root.networkName) : "")
         }
         Field {
             objectName: "listTokenSymbol"

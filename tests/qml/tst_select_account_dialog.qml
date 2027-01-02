@@ -18,13 +18,18 @@ Item {
         ListElement { name: ""; accountId: "0101010101010101010101010101010101010101010101010101010101010101" }
     }
 
+    ListModel {
+        id: hidden
+        ListElement { name: "Hidden"; accountId: "2222222222222222222222222222222222222222222222222222222222222222" }
+    }
+
     SelectAccountDialog {
         id: dialog
         parent: host
         publicAccountModel: accounts
-        requesterName: "zxmr_ui"
+        requesterName: "zXMR"
         purpose: "Choose the account the curator acts as."
-        networkName: "Local"
+        networkName: "Local network"
     }
     ListModel { id: manyAccounts }
     SignalSpy { id: chosenSpy; target: dialog; signalName: "accountsChosen" }
@@ -36,10 +41,13 @@ Item {
 
         function init() {
             dialog.many = false
-            dialog.requesterName = "zxmr_ui"
+            dialog.requesterName = "zXMR"
             dialog.purpose = "Choose the account the curator acts as."
-            dialog.networkName = "Local"
+            dialog.networkName = "Local network"
             dialog.publicAccountModel = accounts
+            dialog.privateAccountModel = null
+            dialog.takesPublic = true
+            dialog.takesPrivate = false
             chosenSpy.clear()
             declinedSpy.clear()
             dialog.open()
@@ -53,10 +61,10 @@ Item {
             tryVerify(function () { return !dialog.visible })
         }
         function test_title_and_purpose_name_the_requester() {
-            compare(dialog.title, "Choose an account for zxmr_ui")
+            compare(dialog.title, "Choose an account for zXMR")
             const purpose = findChild(host.Window.contentItem, "selectAccountPurpose")
             verify(purpose)
-            compare(purpose.text, "zxmr_ui says: Choose the account the curator acts as.")
+            compare(purpose.text, "zXMR says: Choose the account the curator acts as.")
         }
 
         function test_lists_the_public_accounts_with_none_chosen() {
@@ -70,6 +78,34 @@ Item {
             // An account with no name is shown as the LEZ App shows it, by the head of its address.
             verify(second.title.indexOf("Account ") === 0)
             compare(findChild(host.Window.contentItem, "selectAccountConfirm").enabled, false)
+        }
+
+        function item(name) { return findChild(host.Window.contentItem, name) }
+        // Every account is listed, and what the app can't use says why once and can't be picked.
+        function test_private_accounts_are_listed_apart_and_greyed_when_not_asked_for() {
+            dialog.privateAccountModel = hidden
+            tryCompare(dialog, "accountCount", 3)
+            tryVerify(() => item("selectPrivateAccountRow0").visible)
+            compare(item("selectAccountRowTitle").text, "Public")
+            compare(item("selectAccountRowReason").visible, false)
+            compare(item("selectPrivateAccountRowTitle").text, "Private")
+            compare(item("selectPrivateAccountRowReason").text, "zXMR can't act from a private account for this yet.")
+            verify(item("selectPrivateAccountRowReason").visible)
+            waitForPolish(host.Window.window)
+            mouseClick(item("selectPrivateAccountRow0"))
+            compare(dialog.chosen.length, 0)
+        }
+        function test_a_request_that_takes_private_accounts_gets_one() {
+            dialog.privateAccountModel = hidden
+            dialog.retarget("zXMR", "Redeem.", "Local network", false, false, true)
+            tryVerify(() => item("selectPrivateAccountRow0").visible)
+            compare(item("selectPrivateAccountRowReason").visible, false)
+            compare(item("selectAccountRowReason").text, "zXMR asks for a private account.")
+            waitForPolish(host.Window.window)
+            mouseClick(item("selectAccountRow0"))
+            compare(dialog.chosen.length, 0)
+            mouseClick(item("selectPrivateAccountRow0"))
+            compare(dialog.chosen, ["22".repeat(32)])
         }
 
         function test_choose_waits_for_a_pick_and_sends_only_it() {
@@ -230,7 +266,7 @@ Item {
             findChild(host.Window.contentItem, "selectAccountSort").currentIndex = 1
             search("savi")
             tryVerify(() => shownRows() === "Savings")
-            dialog.retarget("another_app", "Other words.", "Local", false)
+            dialog.retarget("another_app", "Other words.", "Local network", false, true, false)
             tryVerify(() => shownRows() === "Savings, Account 4vJ9")
             compare(findChild(host.Window.contentItem, "selectAccountSearch").text, "")
         }
@@ -266,7 +302,7 @@ Item {
         function test_a_newer_request_drops_what_was_picked() {
             mouseClick(findChild(host.Window.contentItem, "selectAccountRow0"))
             compare(dialog.chosen.length, 1)
-            dialog.retarget("another_app", "Other words.", "Local", false)
+            dialog.retarget("another_app", "Other words.", "Local network", false, true, false)
             compare(dialog.chosen.length, 0)
             compare(dialog.title, "Choose an account for another_app")
             compare(findChild(host.Window.contentItem, "selectAccountConfirm").enabled, false)

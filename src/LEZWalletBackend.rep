@@ -189,14 +189,17 @@ class LEZWalletBackend
     PROP(QString selectPurpose READONLY)
     PROP(bool selectMany READONLY)
     PROP(QString selectChain READONLY)
+    // The kinds of account it takes.
+    PROP(bool selectPublic READONLY)
+    PROP(bool selectPrivate READONLY)
     // The view is about to show `request`: "" to show it; "chain" when this wallet's network is not
     // the chain the request names (it was answered failed); "replaced" when it isn't the one
     // waiting any more (or its expiresAt passed: answered cancelled).
     SLOT(QString presentSelectRequest(QString request))
     // Answers it with the accounts picked, a JSON list of account ids (hex): "" when the receipt
     // went out, "replaced" when `request` is not the one waiting any more, "expired" (answered
-    // cancelled), "unknown" when an id is not one of this wallet's public accounts and "invalid" when
-    // the picks break its count (both leave it waiting).
+    // cancelled), "unknown" when an id is not one of this wallet's accounts and "invalid" when
+    // the picks break its count or its kinds (both leave it waiting).
     SLOT(QString answerSelectRequest(QString request, QString accountIdsJson))
     // The person closed the dialog: answered cancelled.
     SLOT(void declineSelectRequest(QString request))

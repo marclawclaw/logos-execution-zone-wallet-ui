@@ -203,6 +203,8 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     setSelectPurpose(QString());
     setSelectMany(false);
     setSelectChain(QString());
+    setSelectPublic(false);
+    setSelectPrivate(false);
     setTokenRequest(QString());
     setTokenRequester(QString());
     setTokenPurpose(QString());
@@ -255,6 +257,8 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
                 setSelectPurpose(purpose);
                 setSelectMany(many);
                 setSelectChain(chain);
+                setSelectPublic(m_intents->selectAsked().publicKind);
+                setSelectPrivate(m_intents->selectAsked().privateKind);
                 setSelectRequest(request);
             });
     connect(m_intents, &LezIntents::tokenRequestChanged, this, [this](const QString& request, const QString& requester) {
@@ -1224,7 +1228,7 @@ QString LEZWalletBackend::presentSelectRequest(QString request)
     return m_intents->presentSelect(request, networkKey());
 }
 
-// Only accounts the person picked, and only this wallet's public ones; their names are the labels
+// Only accounts the person picked, and only this wallet's own; their names are the labels
 // the wallet shows. What the requester learns is in the receipt (src/accounts_select.h).
 QString LEZWalletBackend::answerSelectRequest(QString request, QString accountIdsJson)
 {
@@ -1234,10 +1238,10 @@ QString LEZWalletBackend::answerSelectRequest(QString request, QString accountId
     QVector<accounts_select::Account> picked;
     for (const QJsonValue& v : doc.array()) {
         const QString id = v.toString().trimmed().toLower();
-        QString name;
-        if (!deposit_target::isHex32(id.toStdString()) || !m_accountModel->publicAccountName(id, &name))
+        const LEZWalletAccountEntry* account = m_accountModel->find(id);
+        if (!account)
             return QStringLiteral("unknown");
-        picked.append({id, name});
+        picked.append({id, account->name, !account->isPublic});
     }
     return m_intents->answerSelect(request, picked);
 }
