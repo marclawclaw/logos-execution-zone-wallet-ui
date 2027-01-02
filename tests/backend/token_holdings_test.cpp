@@ -482,12 +482,15 @@ private slots:
 
     void theHoldingProgramOfOneTokenIsNotAnothers_data() {
         QTest::addColumn<bool>("approved");
-        QTest::newRow("typed") << false;
-        QTest::newRow("approved") << true;
+        QTest::addColumn<QString>("bad");
+        QTest::newRow("typed") << false << id("bb");
+        QTest::newRow("approved") << true << id("bb");
+        QTest::newRow("the one this token was found under") << true << id("b9");
     }
     void theHoldingProgramOfOneTokenIsNotAnothers() {
         QFETCH(bool, approved);
-        const QString theirs = id("b9"), bad = id("bb");
+        QFETCH(QString, bad);
+        const QString theirs = id("b9");
         tokens->setNetwork(QStringLiteral("http://custom"), QString());
         mint();
         QVERIFY(book->follow(kMint, kToken, theirs, TokenBook::Source::Discovered));
@@ -502,7 +505,7 @@ private slots:
         lez().accounts[ata(kOther, kMint, theirs)] = account({state(kToken, holdingData(kMint))});
         QCOMPARE(recipient(kOther), QStringLiteral("ready"));
         QCOMPARE(foundHolding, ata(kOther, kMint, theirs));
-        QVERIFY(!lez().accountReads.contains(ata(kOther, kMint, bad)));
+        QVERIFY(bad == theirs || !lez().accountReads.contains(ata(kOther, kMint, bad)));
     }
 
     void aListingsOwnHoldingProgramIsUsed_data() {
