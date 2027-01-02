@@ -586,6 +586,12 @@ Rectangle {
     }
 
     Connections {
+        target: root
+        // Whoever was to say that the module answered is gone: nothing keeps the sheet waiting.
+        function onReadyChanged() { if (!root.ready) automateAccountDialog.busy = false }
+    }
+
+    Connections {
         target: root.backend
         ignoreUnknownSignals: true
         function onAutomateAnswered(request, outcome) { automatePrompt.answered(request, outcome) }
