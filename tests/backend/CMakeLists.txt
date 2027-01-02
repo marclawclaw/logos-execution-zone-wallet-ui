@@ -13,6 +13,7 @@ add_executable(backend_test
     backend_test.cpp
     ${SRC}/lez_intents.h
     ${SRC}/lez_intents.cpp
+    ${SRC}/accounts_automate.cpp
     ${SRC}/accounts_select.cpp
     ${SRC}/deposit_requests.cpp)
 # logos_module_context.h is the SDK's own (LOGOS_SDK_INCLUDE); logos_sdk.h is the fake.
@@ -26,6 +27,24 @@ add_executable(accounts_select_test
     ${SRC}/accounts_select.cpp)
 target_include_directories(accounts_select_test PRIVATE ${SRC})
 target_link_libraries(accounts_select_test PRIVATE Qt6::Core Qt6::Test)
+
+# lez.accounts.automate's request, and the grants' store: Qt Core alone.
+foreach(name accounts_automate automation_grants)
+    add_executable(${name}_test
+        ${name}_test.cpp
+        ${SRC}/${name}.cpp)
+    target_include_directories(${name}_test PRIVATE ${SRC})
+    target_link_libraries(${name}_test PRIVATE Qt6::Core Qt6::Test)
+endforeach()
+
+# LezAutomation: grants handed to a fake module and taken back.
+add_executable(automation_test
+    automation_test.cpp
+    ${SRC}/lez_automation.h
+    ${SRC}/lez_automation.cpp
+    ${SRC}/automation_grants.cpp)
+target_include_directories(automation_test PRIVATE ${SRC})
+target_link_libraries(automation_test PRIVATE Qt6::Core Qt6::Test)
 
 add_executable(explorer_service_test
     explorer_service_test.cpp

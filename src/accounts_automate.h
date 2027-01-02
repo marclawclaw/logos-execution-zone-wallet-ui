@@ -30,4 +30,7 @@ struct Parsed {
 };
 Parsed parse(const QString& paramsJson);
 
+// The answer once the module took the grant `id`; `expiresAt` 0 for no end date.
+QJsonObject granted(const Request& request, const QString& id, qint64 expiresAt);
+
 }  // namespace accounts_automate

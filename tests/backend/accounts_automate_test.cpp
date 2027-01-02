@@ -90,6 +90,14 @@ private slots:
         QCOMPARE(parse(params).error, QStringLiteral("bad_request"));
     }
 
+    void theAnswerNamesTheGrant() {
+        const accounts_automate::Request r = parse(good()).request;
+        QCOMPARE(accounts_automate::granted(r, "g1", 2000),
+                 (QJsonObject{{"state", "granted"}, {"id", "g1"}, {"module", "zxmr_module"}, {"account", kAccount},
+                              {"expiresAt", 2000}}));
+        QVERIFY(accounts_automate::granted(r, "g1", 0).value("expiresAt").isNull());
+    }
+
     void whatIsNoObjectIsABadRequest() {
         for (const QString &json : {QString(), QStringLiteral("[]"), QStringLiteral("{"), QStringLiteral("null")})
             QCOMPARE(accounts_automate::parse(json).error, QStringLiteral("bad_request"));

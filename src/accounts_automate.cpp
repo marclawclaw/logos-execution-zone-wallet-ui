@@ -83,4 +83,12 @@ Parsed parse(const QString& paramsJson) {
     return {r, {}, {}};
 }
 
+QJsonObject granted(const Request& request, const QString& id, qint64 expiresAt) {
+    return {{QStringLiteral("state"), QStringLiteral("granted")},
+            {QStringLiteral("id"), id},
+            {QStringLiteral("module"), request.module},
+            {QStringLiteral("account"), request.account},
+            {QStringLiteral("expiresAt"), expiresAt == 0 ? QJsonValue() : QJsonValue(expiresAt)}};
+}
+
 }  // namespace accounts_automate

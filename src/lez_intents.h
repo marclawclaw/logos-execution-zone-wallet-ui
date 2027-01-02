@@ -15,6 +15,7 @@
 #include <QVector>
 
 #include "logos_module_context.h"
+#include "accounts_automate.h"
 #include "accounts_select.h"
 #include "deposit_requests.h"
 #include "intent_replies.h"
@@ -22,8 +23,8 @@
 struct LogosModules;
 
 // The LEZ app's intents, through intents_module: what its backend answers
-// (lez.choose_deposit_account, lez.accounts.select) and asks (blockchain.bridge, blockchain.receive_address,
-// basecamp.apps.launch). The backend owns one, forwards its slots and deliveries here, and shows
+// (lez.choose_deposit_account, lez.accounts.select, lez.accounts.automate) and asks (blockchain.bridge,
+// blockchain.receive_address, basecamp.apps.launch). The backend owns one, forwards its slots and deliveries here, and shows
 // what it reports; the view shows it. It reaches intents_module only, so tests/backend drives it
 // against a fake of that alone.
 class LezIntents : public QObject {
@@ -34,8 +35,8 @@ public:
     // intents_module, once the backend's context is ready.
     void attach(LogosModules* modules);
 
-    // lez.choose_deposit_account and lez.accounts.select, from intents_module (the generated glue
-    // takes it from intents_module only). Each waits for the person, one at a time per intent: a
+    // lez.choose_deposit_account, lez.accounts.select and lez.accounts.automate, from intents_module (the
+    // generated glue takes it from intents_module only). Each waits for the person, one at a time per intent: a
     // newer one of the same intent replaces it, answered cancelled. One taken while the app closes is answered cancelled, and the close waits for
     // each answer; once the close is done, one is refused.
     QString deliver(const QString& dispatch, const QString& intent, const QString& paramsJson,
@@ -62,6 +63,19 @@ public:
     QString answerSelect(const QString& request, const QVector<accounts_select::Account>& picked);
     void declineSelect(const QString& request);
 
+    // lez.accounts.automate (src/accounts_automate.h), checked when it is delivered like the one above.
+    // The view is about to show `request`: "" to show it, "replaced" when it isn't the one waiting, and
+    // "account" when its account isn't a public one of this wallet (`owned`; answered failed).
+    QString presentAutomate(const QString& request, bool owned);
+    // The person allowed `request`: `start` sends the grant to its module, and returns why it can't ("" when
+    // it is on its way). "replaced" when `request` isn't the one waiting, else what `start` returned: on
+    // "" it waits no more, and finishAutomate() answers it; otherwise it still waits.
+    QString allowAutomate(const QString& request,
+                          const std::function<QString(const accounts_automate::Request&, const QString& requester)>& start);
+    // The module's answer came: granted with `data`, or failed when that is empty.
+    void finishAutomate(const QString& request, const QJsonObject& data);
+    void declineAutomate(const QString& request);
+
     // Asks from the person's click. A newer ask of the same intent withdraws the older one. An
     // empty bridge target is "no_target" at once.
     void askBridge(const QJsonObject& target);
@@ -87,6 +101,9 @@ signals:
     // purpose (the requester's words), whether it takes many accounts, and the chain it names.
     void selectRequestChanged(const QString& request, const QString& requester, const QString& purpose,
                               bool many, const QString& chain);
+    // The lez.accounts.automate request waiting for the person, "" when none, and the asking app.
+    void automateRequestChanged(const QString& request, const QString& requester,
+                                const accounts_automate::Request& asked);
     // An ask ended; outcomes() has it.
     void asked(const QString& intent, const QString& outcome, const QString& dataJson);
     // The close is done.
@@ -98,6 +115,9 @@ private:
     void showSelectRequest();
     void answerSelects(const DepositRequests::Answers& answers);
     void takeSelect(const QString& dispatch, const QString& paramsJson, const QString& app);
+    void showAutomateRequest();
+    void answerAutomates(const DepositRequests::Answers& answers);
+    void takeAutomate(const QString& dispatch, const QString& paramsJson, const QString& app);
     qint64 now();
     // Ends a delivery: its answer is settled once intents_module replied, or its last try failed.
     void respond(const QString& dispatch, bool ok, const QJsonObject& data, const QString& error);
@@ -137,6 +157,11 @@ private:
     DepositRequests m_selects;
     accounts_select::Request m_selectShown;
     QTimer m_selectExpiry;
+    // The same for lez.accounts.automate, and the requests allowed whose module hasn't answered yet.
+    DepositRequests m_automates;
+    accounts_automate::Request m_automateShown;
+    QTimer m_automateExpiry;
+    QSet<QString> m_automating;
     QElapsedTimer m_clock;
     // Deliveries taken and not handled yet: they are handled on the next turn of the event loop,
     // unless intents_module went away since they were taken (m_epoch moved).
