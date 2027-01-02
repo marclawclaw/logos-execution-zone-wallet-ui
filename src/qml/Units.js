@@ -13,6 +13,9 @@
 //     format("1500000000")    → "1.5 " + SYMBOL  (grouped for the current locale)
 //     canonical("1500000000") → "1.5"       (ungrouped, '.', for copy buttons)
 //     normalizeInput("1.234,5") → "1234.5"  (locale text → canonical tokens)
+//
+// Every function that scales takes the token's decimals last, the native token's by default:
+// Tokens.js passes another token's.
 
 // The scale is the app's assertion, not the node's: the node publishes no
 // denomination. If this is ever wrong, every figure in the app is wrong by it.
@@ -32,13 +35,14 @@ function _stripLeadingZeros(v) {
 }
 
 // Splits a lepta string into [integer, fraction], both plain digit strings.
-// Fraction is always DECIMALS long; trimming happens at display time.
-function _split(lepta) {
-    const padded = lepta.length > DECIMALS
+// Fraction is always `decimals` long; trimming happens at display time.
+function _split(lepta, decimals) {
+    const places = decimals ?? DECIMALS
+    const padded = lepta.length > places
                  ? lepta
-                 : new Array(DECIMALS - lepta.length + 1).join("0") + lepta
-    return [_stripLeadingZeros(padded.slice(0, padded.length - DECIMALS)),
-            padded.slice(padded.length - DECIMALS)]
+                 : new Array(places - lepta.length + 1).join("0") + lepta
+    return [_stripLeadingZeros(padded.slice(0, padded.length - places)),
+            padded.slice(padded.length - places)]
 }
 
 // This locale's digit-group sizes as [primary, secondary]; [0, 0] when it does
@@ -95,11 +99,11 @@ function format(lepta, locale) {
 
 // As format(), without the symbol — for a column whose header already names
 // the unit.
-function formatPlain(lepta, locale) {
+function formatPlain(lepta, locale, decimals) {
     if (!_digitsOnly(lepta))
         return ""
     const loc = locale || Qt.locale()
-    const parts = _split(lepta)
+    const parts = _split(lepta, decimals)
     return groupDigits(parts[0], groupSizesFor(loc), loc.groupSeparator)
          + _fraction(parts[1], loc.decimalPoint)
 }
@@ -195,10 +199,10 @@ function _renderUnit(int, frac, i) {
 
 // Tokens in canonical form: no grouping, '.' as the decimal point. What copy
 // buttons hand over, so it pastes into anything.
-function canonical(lepta) {
+function canonical(lepta, decimals) {
     if (!_digitsOnly(lepta))
         return ""
-    const parts = _split(lepta)
+    const parts = _split(lepta, decimals)
     return parts[0] + _fraction(parts[1], ".")
 }
 
@@ -241,7 +245,8 @@ function _add(a, b) {
 // places than the chain has. That is a refusal, not a rounding: silently
 // truncating a transfer amount is the one failure mode this file exists to
 // prevent.
-function toLepta(canonicalText) {
+function toLepta(canonicalText, decimals) {
+    const places = decimals ?? DECIMALS
     const t = String(canonicalText || "").trim()
     if (t.length === 0)
         return ""
@@ -252,9 +257,9 @@ function toLepta(canonicalText) {
         return ""
     if (!/^[0-9]*$/.test(whole) || !/^[0-9]*$/.test(frac))
         return ""
-    if (frac.length > DECIMALS)
+    if (frac.length > places)
         return ""
-    frac = frac + new Array(DECIMALS - frac.length + 1).join("0")
+    frac = frac + new Array(places - frac.length + 1).join("0")
     return _stripLeadingZeros((whole.length > 0 ? whole : "0") + frac)
 }
 
@@ -315,17 +320,20 @@ function normalizeInput(text, locale) {
 }
 
 // What an amount field accepts while typing: digits and at most one decimal
-// separator followed by at most DECIMALS digits, since the token has no finer
-// unit than a lepta. Partial input ("", "1.") passes — the field must not
+// separator followed by at most `decimals` digits, since the token has no finer
+// unit than a lepta (and no separator at all when it has none). Partial input ("", "1.") passes — the field must not
 // fight the user mid-word.
 //
 // Turning that text into lepta is NOT done here. The backend owns it: the u64
 // bound and the error messages belong with the code that owns correctness, and
 // one implementation beats two that can drift.
-function inputRegExp(locale) {
+function inputRegExp(locale, decimals) {
+    const places = decimals ?? DECIMALS
+    if (places === 0)
+        return /^[0-9]*$/
     const loc = locale || Qt.locale()
     // Escaped for the character class: '.' is literal there, but a locale
     // separator could be anything.
     const sep = loc.decimalPoint.replace(/[\\\]^-]/g, "\\$&")
-    return new RegExp("^[0-9]*(?:[" + sep + "][0-9]{0," + DECIMALS + "})?$")
+    return new RegExp("^[0-9]*(?:[" + sep + "][0-9]{0," + places + "})?$")
 }

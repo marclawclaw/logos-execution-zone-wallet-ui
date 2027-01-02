@@ -142,38 +142,12 @@ private slots:
         QCOMPARE(parse(with("expiresAt", double(kNow + 60)), kNow).error, QString());
         QCOMPARE(parse(with("expiresAt", double(kNow)), kNow).error, QStringLiteral("cancelled"));
         QCOMPARE(parse(with("expiresAt", double(kNow - 1)), kNow).error, QStringLiteral("cancelled"));
-        const Request r = parse(with("expiresAt", double(kNow + 60)), kNow).request;
-        QVERIFY(!expired(r, kNow + 59));
-        QVERIFY(expired(r, kNow + 60));
-        QVERIFY(!expired(parsed(params()).request, kNow * 2));
+        QCOMPARE(parse(with("expiresAt", double(kNow + 60)), kNow).request.expiresAt, kNow + 60);
     }
 
     void theRefsAreKept() {
         const Request r = parse(with("refs", QJsonArray{"curator", "role-1"}), kNow).request;
         QCOMPARE(r.refs, (QJsonArray{"curator", "role-1"}));
-    }
-
-    // ---- the chain ----
-
-    // The chain is the wallet's own network: its name, after "lez:". zXMR's regtest is a local chain.
-    void theChainMustBeTheWalletsNetwork() {
-        QVERIFY(servesChain("lez:testnet", "testnet"));
-        QVERIFY(servesChain("lez:devnet", "devnet"));
-        QVERIFY(servesChain("lez:local", "local"));
-        QVERIFY(servesChain("lez:regtest", "local"));
-        QVERIFY(servesChain("lez:custom", "custom"));
-        QVERIFY(!servesChain("lez:testnet", "devnet"));
-        QVERIFY(!servesChain("lez:regtest", "testnet"));
-        QVERIFY(!servesChain("lez:regtest", "custom"));
-        QVERIFY(!servesChain("lez:mainnet", "local"));
-        QVERIFY(!servesChain("lez:Testnet", "testnet"));
-        QVERIFY(!servesChain("eip155:1", "testnet"));
-        QVERIFY(!servesChain("testnet", "testnet"));
-        QVERIFY(!servesChain("lez:", "local"));
-        // No wallet open, or a network this release does not know: nothing is served.
-        QVERIFY(!servesChain("lez:testnet", ""));
-        QVERIFY(!servesChain("lez:", ""));
-        QVERIFY(!servesChain("lez:other", "other"));
     }
 
     // ---- the effect digest ----

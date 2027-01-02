@@ -66,11 +66,12 @@ LogosComboBox {
                ? name : qsTr("Account %1").arg(Format.shortenHead(Base58.encode(accountId || "")))
     }
 
-    // Balance by account, read from the same model, for "N available" under an amount.
+    // Balance and tokens by account, read from the same model, for "N available" under an amount.
     component AccountInfo: QtObject {
         required property var model
         readonly property string accountId: model.accountId || ""
         readonly property string balance: model.balance || ""
+        readonly property var tokens: model.tokens || []
     }
     Instantiator {
         id: rowsInfo
@@ -80,14 +81,16 @@ LogosComboBox {
             onBalanceChanged: if (!d.settled) Qt.callLater(root.autoPick)
         }
     }
-    function balanceOf(accountId) {
+    function infoOf(accountId) {
         for (var i = 0; i < rowsInfo.count; ++i) {
             var o = rowsInfo.objectAt(i) as AccountInfo
-            if (o && o.accountId === accountId) return o.balance
+            if (o && o.accountId === accountId) return o
         }
-        return ""
+        return null
     }
-    readonly property string currentBalance: { void rowsInfo.count; return currentValue ? balanceOf(currentValue) : "" }
+    readonly property AccountInfo currentInfo: { void rowsInfo.count; return currentValue ? infoOf(currentValue) : null }
+    readonly property string currentBalance: currentInfo ? currentInfo.balance : ""
+    readonly property var currentTokens: currentInfo ? currentInfo.tokens : []
 
     Component.onCompleted: root.autoPick()
 

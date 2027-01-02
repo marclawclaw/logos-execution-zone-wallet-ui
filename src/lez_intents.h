@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -18,11 +19,12 @@
 #include "accounts_select.h"
 #include "deposit_requests.h"
 #include "intent_replies.h"
+#include "tokens_watch.h"
 
 struct LogosModules;
 
 // The LEZ app's intents, through intents_module: what its backend answers
-// (lez.choose_deposit_account, lez.accounts.select) and asks (blockchain.bridge, blockchain.receive_address,
+// (lez.choose_deposit_account, lez.accounts.select, lez.tokens.watch) and asks (blockchain.bridge, blockchain.receive_address,
 // basecamp.apps.launch). The backend owns one, forwards its slots and deliveries here, and shows
 // what it reports; the view shows it. It reaches intents_module only, so tests/backend drives it
 // against a fake of that alone.
@@ -34,7 +36,7 @@ public:
     // intents_module, once the backend's context is ready.
     void attach(LogosModules* modules);
 
-    // lez.choose_deposit_account and lez.accounts.select, from intents_module (the generated glue
+    // The intents answered here, from intents_module (the generated glue
     // takes it from intents_module only). Each waits for the person, one at a time per intent: a
     // newer one of the same intent replaces it, answered cancelled. One taken while the app closes is answered cancelled, and the close waits for
     // each answer; once the close is done, one is refused.
@@ -62,6 +64,17 @@ public:
     QString answerSelect(const QString& request, const QVector<accounts_select::Account>& picked);
     void declineSelect(const QString& request);
 
+    // lez.tokens.watch (src/tokens_watch.h), checked when it is delivered and presented as
+    // lez.accounts.select is.
+    QString presentToken(const QString& request, const QString& networkKey);
+    // The request waiting, as it was checked.
+    const tokens_watch::Request& tokenRequest() const { return m_tokenAsked; }
+    // The token is listed: "" when done went out, "replaced" when `request` isn't the one waiting,
+    // "expired" when its expiresAt passed (answered cancelled). `list` runs only before a done.
+    QString answerToken(const QString& request, const std::function<void()>& list);
+    void declineToken(const QString& request);
+    void refuseToken(const QString& request, const QString& error, const QString& why);
+
     // Asks from the person's click. A newer ask of the same intent withdraws the older one. An
     // empty bridge target is "no_target" at once.
     void askBridge(const QJsonObject& target);
@@ -87,17 +100,44 @@ signals:
     // purpose (the requester's words), whether it takes many accounts, and the chain it names.
     void selectRequestChanged(const QString& request, const QString& requester, const QString& purpose,
                               bool many, const QString& chain);
+    // The lez.tokens.watch request waiting, "" when none, and the asking app; tokenRequest() has
+    // the rest.
+    void tokenRequestChanged(const QString& request, const QString& requester);
     // An ask ended; outcomes() has it.
     void asked(const QString& intent, const QString& outcome, const QString& dataJson);
     // The close is done.
     void closed();
 
 private:
-    void showDepositRequest();
-    void answerDeposits(const DepositRequests::Answers& answers);
-    void showSelectRequest();
-    void answerSelects(const DepositRequests::Answers& answers);
-    void takeSelect(const QString& dispatch, const QString& paramsJson, const QString& app);
+    // One intent this app answers, with the request of it waiting for the person, one at a time.
+    struct Provided {
+        QString intent;
+        DepositRequests requests;
+        // What the request waiting says of itself: the chain it is for ("" for none named) and when
+        // its requester stops waiting (seconds since the epoch, 0 for never).
+        QString chain;
+        qint64 expiresAt = 0;
+        // The sooner of that and intents_module's own deadline.
+        QTimer expiry;
+        // Tells the view which request waits.
+        std::function<void()> show;
+    };
+    void provide(Provided& p, const QString& intent, std::function<void()> show);
+    std::array<Provided*, 3> provided() { return {&m_deposit, &m_select, &m_token}; }
+    // `dispatch` waits for the person; the one it replaces is answered.
+    void take(Provided& p, const QString& dispatch, const QString& app, const QString& chain, qint64 expiresAt);
+    // A request answered when it was delivered: nothing is shown.
+    void refuseAtOnce(const Provided& p, const QString& dispatch, const QString& app, const QString& error,
+                      const QString& why);
+    bool isWaiting(const Provided& p, const QString& request) const;
+    // Ends `request` cancelled if its expiresAt passed.
+    bool endIfExpired(Provided& p, const QString& request);
+    QString present(Provided& p, const QString& request, const QString& networkKey);
+    void accept(Provided& p, const QString& request, const QJsonObject& data);
+    // Sends each answer, then shows what waits, and when it stops waiting.
+    void answer(Provided& p, const DepositRequests::Answers& answers);
+    void shown(Provided& p);
+    void expire(Provided& p);
     qint64 now();
     // Ends a delivery: its answer is settled once intents_module replied, or its last try failed.
     void respond(const QString& dispatch, bool ok, const QJsonObject& data, const QString& error);
@@ -129,14 +169,10 @@ private:
     void finishAsk(const QString& intent, const QString& outcome, const QJsonObject& data = {});
 
     LogosModules* m_modules = nullptr;
-    // The request waiting for the person; m_expiry drops it at intents_module's deadline.
-    DepositRequests m_deposits;
-    QTimer m_expiry;
-    // The same for lez.accounts.select: its tracker, the request waiting as it was checked, and
-    // the timer for the sooner of intents_module's deadline and the request's expiresAt.
-    DepositRequests m_selects;
-    accounts_select::Request m_selectShown;
-    QTimer m_selectExpiry;
+    Provided m_deposit, m_select, m_token;
+    // The requests waiting, as they were checked.
+    accounts_select::Request m_selectAsked;
+    tokens_watch::Request m_tokenAsked;
     QElapsedTimer m_clock;
     // Deliveries taken and not handled yet: they are handled on the next turn of the event loop,
     // unless intents_module went away since they were taken (m_epoch moved).

@@ -14,6 +14,7 @@ struct LEZWalletAccountEntry {
     QString name;
     QString accountId;
     QString balance;
+    QVariantList tokens; // public accounts only: a private one is never asked about (TokenHoldings)
     bool isPublic = true;
     QString sectionKey;
     QString keysJson; // {nullifier_public_key, viewing_public_key} shared by the whole section; private only
@@ -37,7 +38,9 @@ public:
         SectionKeyRole,
         KeysJsonRole,
         IsFirstInGroupRole,
-        IsFirstPrivateRole
+        IsFirstPrivateRole,
+        // The tokens the account holds besides the native one, as TokenHoldings lists them.
+        TokensRole
     };
     Q_ENUM(Role)
 
@@ -49,6 +52,10 @@ public:
 
     void replaceFromVariantList(const QVariantList& list);
     void setBalanceByAccountId(const QString& accountId, const QString& balance);
+    void setTokensByAccountId(const QString& accountId, const QVariantList& tokens);
+    QVariantList tokensOf(const QString& accountId) const;
+    void clearTokens();
+    QStringList publicAccountIds() const;
     int count() const { return m_entries.size(); }
 
     // Authoritative isPublic lookup by account ID — used to validate/derive the flag

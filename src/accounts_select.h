@@ -55,14 +55,6 @@ struct Parsed {
 };
 Parsed parse(const QString& paramsJson, qint64 nowSecs);
 
-// Past `expiresAt`: the provider must not act, and answers cancelled.
-bool expired(const Request& request, qint64 nowSecs);
-
-// Whether this wallet serves `chain` on its network (metadata.json's / Settings' names: testnet,
-// devnet, local, custom; "" before a wallet is open). zXMR names its chain by its own network, and
-// its regtest is a local chain, so "lez:regtest" is also local's. Anything else is refused.
-bool servesChain(const QString& chain, const QString& networkKey);
-
 // The effect digest: SHA-256 of the deterministic CBOR (dCBOR) of
 // ["logos.action.effect.v1", {"intent": <intent>, "effect": <effect>}], hex. Empty when the effect
 // holds a number that is not an integer within +-(2^53-1).

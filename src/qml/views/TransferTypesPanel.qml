@@ -11,6 +11,7 @@ import Logos.Layouts
 import "../controls"
 import "../Base58.js" as Base58
 import "../Format.js" as Format
+import "../Tokens.js" as Tokens
 import "../Units.js" as Units
 
 // Send: the transfer type (which also teaches the four kinds LEZ has), then From, To,
@@ -24,6 +25,8 @@ Item {
     property bool transferPending: false
     // A private send makes a proof first, for minutes: the button says so and counts the time.
     property bool transferProving: false
+    // A token send makes the recipient's token account first, and waits for it to be in a block.
+    property bool transferMaking: false
     Timer {
         interval: 1000
         repeat: true
@@ -42,13 +45,17 @@ Item {
 
     // --- Public API: signals out (match backend: transfer_public, transfer_private, transfer_private_owned, transfer_shielded, transfer_shielded_owned, transfer_deshielded) ---
     signal transferPublicRequested(string fromAccountId, string toAddress, string amount)
+    // `token`: the key of one of the account's tokens; the amount is in its base units. makesHolding:
+    // the form said that the recipient's token account is made first.
+    signal transferTokenRequested(string fromAccountId, string token, string toAccountId, string baseUnits, bool makesHolding)
     signal transferPrivateRequested(string fromAccountId, string toKeysJsonOrAddress, string amount)
     signal transferPrivateOwnedRequested(string fromAccountId, string toAccountId, string amount)
     signal transferShieldedRequested(string fromAccountId, string toKeysJsonOrAddress, string amount)
     signal transferShieldedOwnedRequested(string fromAccountId, string toAccountId, string amount)
     signal transferDeshieldedRequested(string fromAccountId, string toAccountId, string amount)
     // A dry run of a send, for its fee: answer with feeEstimated(ticket, result), result being
-    // { ok, report, error, code, detail }.
+    // { ok, report, error, code, detail, recipient }. transferToken's `recipient` is "create" when
+    // the report is of the transaction that makes the recipient's token account.
     signal feeEstimateRequested(int ticket, string slotName, var slotArgs, string feeParamsJson)
 
     // The answer to feeEstimateRequested(ticket, …). Every request gets one; the form drops the
@@ -61,15 +68,19 @@ Item {
     }
 
     // From an account's page: its kind's transfer type (Public, or Private for a private
-    // account) with the account as "from". The person can still change both.
-    function preselect(accountId, isPublic) {
+    // account) with the account as "from", and one of its tokens (its key) when given. The person
+    // can still change them.
+    function preselect(accountId, isPublic, token) {
         // The form is locked to the send in flight; it opens as it is.
         if (root.transferPending) return
         transferTypeBar.currentIndex = isPublic ? 0 : 1
         // The From list swaps models with the type: pick once it holds the new one.
         Qt.callLater(function () {
             var i = fromCombo.indexOfValue(accountId)
-            if (i >= 0) { fromCombo.currentIndex = i; fromCombo.userPicked = true }
+            if (i < 0) return
+            fromCombo.currentIndex = i
+            fromCombo.userPicked = true
+            d.assetKey = d.tokens.some(t => t.key === token) ? token : ""
         })
     }
 
@@ -104,6 +115,24 @@ Item {
         readonly property string fromId: d.fromFilterCount > 0 && fromCombo.currentIndex >= 0
                                          ? (fromCombo.currentValue ?? "")
                                          : Base58.decode(manualFromField.text.trim())
+        // What is sent: one of the From account's tokens by its key, or "" for the native token.
+        property string assetKey: ""
+        readonly property var tokens: isPublicTab && fromCombo.visible ? Tokens.ordered(fromCombo.currentTokens) : []
+        readonly property var token: tokens.find(t => t.key === assetKey) ?? null
+        readonly property int decimals: token ? Tokens.decimals(token) : Units.DECIMALS
+        onTokensChanged: dropGoneAsset()
+        // Not in the middle of a send: the form stays on what is being sent.
+        function dropGoneAsset() {
+            if (assetKey.length > 0 && !root.transferPending && !tokens.some(t => t.key === assetKey)) assetKey = ""
+        }
+        // An amount typed for one asset is another sum in the next one, and so it is in a token that
+        // has just been listed, whose decimals were unknown.
+        onDecimalsChanged: amountField.text = ""
+        onAssetKeyChanged: {
+            amountField.text = ""
+            root.scheduleEstimate()
+        }
+
         readonly property string typed: toField.text.trim()
         // A pasted recipient: a public address, or private keys as JSON.
         readonly property bool toValid: ownTo.length > 0
@@ -159,7 +188,12 @@ Item {
         // the reserve a private one carries.
         readonly property string heldLepta: !fee ? "" : String((publicFee ? fee.max_fee : fee.reserve) || "")
         readonly property string revertReason: dryRun && dryRun.revert_reason ? String(dryRun.revert_reason) : ""
-        readonly property string amountLepta: Units.toLepta(Units.normalizeInput(amountField.text.trim()))
+        // In the asset's own base units, and, for the native token only, in lepta: a token's amount
+        // doesn't add up with the fee.
+        readonly property string amountBase: Units.toLepta(Units.normalizeInput(amountField.text.trim()), decimals)
+        readonly property string amountLepta: token ? "" : amountBase
+        // The recipient has no account for the token: sending makes one first, and pays for both.
+        property bool makesHolding: false
         readonly property string totalLepta: feeLepta.length > 0 && amountLepta.length > 0
                                              ? Units.sumLepta([amountLepta, feeLepta]) : ""
         readonly property string balanceLepta: fromCombo.visible ? fromCombo.currentBalance : ""
@@ -167,19 +201,24 @@ Item {
                                                ? Units.subLepta(balanceLepta, totalLepta) : ""
         // The sequencer holds the fee cap before it moves the amount, so the account needs the
         // amount plus what's held, not only plus the expected fee.
-        readonly property string neededLepta: amountLepta.length === 0 || feeLepta.length === 0 ? ""
-            : Units.sumLepta([amountLepta,
-                              heldLepta.length > 0 && Units.compareLepta(heldLepta, feeLepta) > 0 ? heldLepta : feeLepta])
+        readonly property string feeHeldLepta: heldLepta.length > 0 && Units.compareLepta(heldLepta, feeLepta) > 0
+                                               ? heldLepta : feeLepta
+        // The second transaction's fee isn't known before the first is in a block: about the same.
+        readonly property string neededLepta: feeLepta.length === 0 || (!token && amountLepta.length === 0) ? ""
+            : Units.sumLepta([amountLepta, feeHeldLepta, makesHolding ? feeHeldLepta : ""])
         // More than the account holds at all: known before any fee, and the dry run itself
         // fails on it (the sequencer's "Insufficient funds"), so say it here in plain words.
-        readonly property bool overBalance: amountLepta.length > 0 && balanceLepta.length > 0
-                                            && Units.compareLepta(amountLepta, balanceLepta) > 0
+        readonly property string assetBalance: token ? token.balance : balanceLepta
+        readonly property bool overBalance: amountBase.length > 0 && assetBalance.length > 0
+                                            && Units.compareLepta(amountBase, assetBalance) > 0
+        function assetAmount(baseUnits) {
+            return d.token ? Tokens.amount(baseUnits, d.token) : Units.format(baseUnits)
+        }
         readonly property bool cantCover: neededLepta.length > 0 && balanceLepta.length > 0
                                           && Units.subLepta(balanceLepta, neededLepta).length === 0
         // The most this account can send with this fee: what Max fills in.
-        readonly property string sendableLepta: balanceLepta.length === 0 || feeLepta.length === 0 ? ""
-            : Units.subLepta(balanceLepta,
-                             heldLepta.length > 0 && Units.compareLepta(heldLepta, feeLepta) > 0 ? heldLepta : feeLepta)
+        readonly property string sendableLepta: token || balanceLepta.length === 0 || feeLepta.length === 0 ? ""
+            : Units.subLepta(balanceLepta, feeHeldLepta)
         // The least max fee the sequencer accepts for a public send: under it, it refuses.
         readonly property string leastMaxFee: publicFee && dryRun ? String(dryRun.reserve_at_head || "") : ""
         readonly property string advMaxFee: Units.toLepta(Units.normalizeInput(advMaxFeeField.text.trim()))
@@ -193,6 +232,10 @@ Item {
         // The fee is calculated (or there's no estimator to calculate it).
         readonly property bool feeReady: !estimating && (estimate !== null || !root.estimatesFees)
         readonly property bool valid: sendEnabled && feeReady && !blocked
+
+        function typedAmount(baseUnits) {
+            return Units.canonical(baseUnits, d.decimals).replace(".", Qt.locale().decimalPoint)
+        }
 
         function tierParams() {
             if (tier === "low") return JSON.stringify({ headroom_blocks: "2" })
@@ -230,6 +273,9 @@ Item {
             var to = own ? ownTo : (toPrivate ? typed : Base58.decode(typed))
             if (fromId.length === 0 || !to || to.length === 0 || !amount || amount.length === 0 || !toValid)
                 return null
+            if (token)
+                return amountBase.length > 0 && amountBase !== "0"
+                       ? { slot: "transferToken", args: [fromId, assetKey, to, amountBase] } : null
             var slot = isPublicTab ? "transferPublic"
                      : isPrivateTab ? (own ? "transferPrivateOwned" : "transferPrivate")
                      : isShieldedTab ? (own ? "transferShieldedOwned" : "transferShielded")
@@ -288,6 +334,7 @@ Item {
         d.estimateError = ""
         d.estimateCode = 0
         d.estimateDetail = ""
+        d.makesHolding = false
         d.estimating = d.currentRequest() !== null && root.estimatesFees
         estimateTimer.restart()
     }
@@ -297,6 +344,7 @@ Item {
     Connections { target: d; function onOwnToChanged() { root.scheduleEstimate() } function onTierChanged() { root.scheduleEstimate() } }
     onTransferPendingChanged: {
         if (transferPending) { d.pendingSeconds = 0; return }
+        d.dropGoneAsset()
         // The result is applied right after the pending flag drops: read it once it's in.
         if (d.awaitingResult) Qt.callLater(root.finishSend)
         scheduleEstimate()
@@ -331,6 +379,7 @@ Item {
             d.estimateError = res.ok ? "" : (res.error || "")
             d.estimateCode = res.ok ? 0 : (res.code || -1)
             d.estimateDetail = res.ok ? "" : String(res.detail || "")
+            d.makesHolding = res.recipient === "create"
         }
         if (d.tier === "fast" && d.tipsCounted) {
             // Fast tips about the Market fee: price Market first.
@@ -378,6 +427,11 @@ Item {
     function fillMax() {
         // A refresh this call overtakes never reaches its finish(): clear its flag here.
         d.refreshing = false
+        // The fee isn't paid in the token: all of it can go.
+        if (d.token) {
+            amountField.text = d.typedAmount(d.token.balance)
+            return
+        }
         var balance = d.balanceLepta
         var req = d.currentRequest("0.000000001")
         if (!req) {
@@ -404,7 +458,7 @@ Item {
                 d.estimateError = qsTr("Not enough to cover the fee.")
                 return
             }
-            amountField.text = Units.canonical(max).replace(".", Qt.locale().decimalPoint)
+            amountField.text = d.typedAmount(max)
         })
     }
 
@@ -474,9 +528,40 @@ Item {
             }
         }
 
+        LogosFormField {
+            Layout.fillWidth: true
+            visible: d.tokens.length > 0
+            // Locked to the send in flight while it runs.
+            enabled: !root.transferPending
+            label: qsTr("Asset")
+            help: d.token && !Tokens.isListed(d.token)
+                  ? qsTr("Unverified: anyone can make a token of any name. Check its token id.") : ""
+
+            LogosComboBox {
+                id: assetCombo
+                objectName: "lezSendAsset"
+                Layout.fillWidth: true
+                implicitHeight: fromCombo.implicitHeight
+                textRole: "label"
+                valueRole: "key"
+                // Read on every balance update, as the amounts change: kept while the choices are
+                // the same, or the open list would close.
+                readonly property string choices: JSON.stringify(
+                    [{ key: "", label: Units.SYMBOL }].concat(d.tokens.map(
+                        t => ({ key: t.key, label: [Tokens.title(t), Tokens.whereKept(t), Tokens.standing(t)]
+                                                .filter(part => part.length > 0).join("  ·  ") }))))
+                readonly property string assetKey: d.assetKey
+                function showAsset() { currentIndex = Math.max(0, indexOfValue(assetKey)) }
+                onChoicesChanged: { model = JSON.parse(choices); showAsset() }
+                onAssetKeyChanged: showAsset()
+                onActivated: d.assetKey = currentValue
+            }
+        }
+
         // To: paste someone's address (or keys), or pick one of your own accounts. Either way
         // one recipient, cleared with the x.
         LogosFormField {
+            objectName: "lezSendToField"
             Layout.fillWidth: true
             // Locked to the send in flight while it runs.
             enabled: !root.transferPending
@@ -485,6 +570,10 @@ Item {
                    ? qsTr("Paste the recipient's keys, as Copy keys on their private account gives "
                           + "them. A private account's address can't be paid.")
                    : ""
+            help: d.makesHolding && d.token
+                  ? qsTr("%1 has no %2 account yet. Sending makes one first, a second transaction with its own fee, paid by you.")
+                    .arg(Format.shortenMiddle(d.ownTo.length > 0 ? Base58.encode(d.ownTo) : d.typed)).arg(Tokens.title(d.token))
+                  : ""
 
             // The field and My accounts side by side; the button under the field, full width,
             // when the field would be too narrow beside it.
@@ -565,8 +654,8 @@ Item {
             // Locked to the send in flight while it runs.
             enabled: !root.transferPending
             label: qsTr("Amount")
-            help: fromCombo.visible && fromCombo.currentBalance.length > 0
-                  ? qsTr("%1 available").arg(Units.format(fromCombo.currentBalance)) : ""
+            help: fromCombo.visible && d.assetBalance.length > 0
+                  ? qsTr("%1 available").arg(d.assetAmount(d.assetBalance)) : ""
 
             RowLayout {
                 objectName: "lezSendAvailable"
@@ -580,8 +669,8 @@ Item {
                     // Follows the locale too: the validator refuses the other
                     // separator, so a hardcoded "0.00" would show an example the
                     // field will not accept wherever ',' is the decimal point.
-                    placeholderText: "0" + Qt.locale().decimalPoint + "00"
-                    validator: RegularExpressionValidator { regularExpression: Units.inputRegExp() }
+                    placeholderText: d.decimals > 0 ? "0" + Qt.locale().decimalPoint + "00" : "0"
+                    validator: RegularExpressionValidator { regularExpression: Units.inputRegExp(Qt.locale(), d.decimals) }
                     onTextChanged: root.scheduleEstimate()
 
                     LogosText {
@@ -589,7 +678,8 @@ Item {
                         anchors.right: parent.right
                         anchors.rightMargin: Theme.spacing.medium
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Units.SYMBOL
+                        text: !d.token ? Units.SYMBOL : Tokens.isListed(d.token) ? d.token.symbol : qsTr("base units")
+                        textFormat: Text.PlainText
                         color: Theme.palette.textSecondary
                         font.pixelSize: Theme.typography.secondaryText
                     }
@@ -618,18 +708,19 @@ Item {
             label: qsTr("Network fee")
             visible: root.estimatesFees
             // Ours first, in plain words; the sequencer's own reason only when we have none.
-            error: d.overBalance ? qsTr("More than this account holds (%1).").arg(Units.format(d.balanceLepta))
+            error: d.overBalance ? qsTr("More than this account holds (%1).").arg(d.assetAmount(d.assetBalance))
                  : d.estimating ? ""
                  : d.recipientNotAdmitted
                    ? qsTr("This account hasn't received anything yet. Ask the owner for their initial key, or have them bridge in first.")
                  : d.cantCover
                    ? (d.sendableLepta.length > 0 && d.sendableLepta !== "0"
                       ? qsTr("Not enough for this amount plus the fee. You can send up to %1.").arg(Units.format(d.sendableLepta))
-                      : qsTr("Not enough to cover the fee."))
+                      : d.makesHolding ? qsTr("Not enough to cover both fees (about %1).").arg(Units.format(d.neededLepta))
+                                       : qsTr("Not enough to cover the fee."))
                  : d.maxFeeTooLow ? qsTr("Pay at most is below the least the sequencer accepts (%1).").arg(Units.format(d.leastMaxFee))
                  : d.revertReason.length > 0 ? qsTr("This send would fail: %1").arg(root.plainRevert(d.revertReason))
-                 : d.estimateCode === 12 ? qsTr("Not enough in this account for this amount.")
-                 : d.estimateCode === 21 ? qsTr("Not enough to cover the fee.")
+                 : d.estimateCode === 12 && !d.token ? qsTr("Not enough in this account for this amount.")
+                 : d.estimateCode === 21 || d.estimateCode === 12 ? qsTr("Not enough to cover the fee.")
                  : d.estimateError
 
             ColumnLayout {
@@ -659,7 +750,9 @@ Item {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         text: d.estimating ? qsTr("Estimating…")
-                            : d.feeLepta.length > 0 ? qsTr("≈ %1").arg(Units.format(d.feeLepta))
+                            : d.feeLepta.length > 0
+                              ? (d.makesHolding ? qsTr("≈ %1 for the first of two transactions") : qsTr("≈ %1"))
+                                .arg(Units.format(d.feeLepta))
                             : root.transferPending ? qsTr("The fee is estimated again after this send.")
                             : d.sendEnabled ? "" : qsTr("Shown once To and Amount are filled in.")
                         visible: text.length > 0
@@ -839,6 +932,7 @@ Item {
                     ? (longProofText.advanceWidth + leftPadding + rightPadding <= width
                        ? qsTr("Generating proof… %1. It can take several minutes.")
                        : qsTr("Generating proof… %1")).arg(d.clock(d.pendingSeconds))
+                    : root.transferMaking ? qsTr("Making the recipient's account… %1").arg(d.clock(d.pendingSeconds))
                     : qsTr("Sending…")
             font.pixelSize: Theme.typography.secondaryText
             // Off until the fee is calculated, and while it shows a problem.
@@ -849,6 +943,10 @@ Item {
                 var req = d.currentRequest()
                 if (!req) return
                 d.awaitingResult = true
+                if (d.token) {
+                    root.transferTokenRequested(...req.args, d.makesHolding)
+                    return
+                }
                 var fromId = req.args[0]
                 var to = req.args[1]
                 var amount = req.args[2]

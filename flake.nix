@@ -93,7 +93,12 @@
                    and (.params | any(.name == "effect" and .required))
                    and (.result | any(.name == "accounts" and .required)))' "$meta" > /dev/null \
             || { echo "FAIL: the backend's metadata.json does not provide lez.accounts.select with its params and result"; exit 1; }
-          echo "PASS: the backend's metadata.json provides lez.choose_deposit_account and lez.accounts.select, and asks for what the app asks"
+          jq -e '.provides | any(.intent == "lez.tokens.watch"
+                   and (.params | any(.name == "purpose" and .required))
+                   and (.params | any(.name == "token" and .required))
+                   and (.result | any(.name == "state" and .required)))' "$meta" > /dev/null \
+            || { echo "FAIL: the backend's metadata.json does not provide lez.tokens.watch with its params and result"; exit 1; }
+          echo "PASS: the backend's metadata.json provides lez.choose_deposit_account, lez.accounts.select and lez.tokens.watch, and asks for what the app asks"
           touch $out
         '';
 
@@ -121,7 +126,10 @@
           cmakeDir = "../tests/backend";
           cmakeFlags = [ "-DLOGOS_SDK_INCLUDE=${logos-module-builder.inputs.logos-cpp-sdk}/cpp" ];
           doCheck = true;
-          checkPhase = "QT_QPA_PLATFORM=offscreen ./backend_test && QT_QPA_PLATFORM=offscreen ./accounts_select_test && QT_QPA_PLATFORM=offscreen ./explorer_service_test";
+          checkPhase = ''
+            export QT_QPA_PLATFORM=offscreen
+            for t in backend_test accounts_select_test wallet_request_test token_state_test token_holdings_test explorer_service_test; do ./$t || exit 1; done
+          '';
           installPhase = "touch $out";
         };
     in

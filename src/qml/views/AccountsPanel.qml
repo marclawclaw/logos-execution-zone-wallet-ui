@@ -141,6 +141,7 @@ Item {
                 balance: model.balance ?? ""
                 isPublic: model.isPublic ?? card.isPublic
                 keysJson: model.keysJson ?? ""
+                tokens: model.tokens ?? []
                 onLabelRequested: (id, pub) => root.labelRequested(id, pub)
                 onViewInExplorerRequested: (id) => root.viewAccountInExplorerRequested(id)
                 onOpened: root.accountOpened(accountId)

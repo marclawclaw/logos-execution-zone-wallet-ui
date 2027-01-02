@@ -9,6 +9,7 @@ Built with [`logos-module-builder`](https://github.com/logos-co/logos-module-bui
 - Create and list public/private accounts
 - View account balances
 - Search accounts by name or address, sort them (named accounts first, by balance, or in the wallet's order), and hide the empty ones
+- See what other tokens each public account holds, add one by its token id, and send them
 - Sync to block height
 - Public and private transfers (shielded, deshielded, private-owned)
 - First-time onboarding (config path, storage path, password)
@@ -84,6 +85,9 @@ nix develop          # enter development shell
 `tests/narrow-width.mjs`: at a phone's width (the 290 px the app gets in a 390 px window)
 every screen and dialog fits, and every dialog, menu and select opens as a bottom sheet.
 
+The backend's own checks, over a fake `lez_core`, run with
+`nix build .#checks.x86_64-linux.backend`; `tests/backend/token_*_test.cpp` are the tokens'.
+
 `tests/qml` tests single components without the app. It needs Qt's `qmltestrunner` and a checkout
 of the [design system](https://github.com/logos-co/logos-design-system):
 
@@ -106,9 +110,48 @@ logos-execution-zone-wallet-ui/
     ├── LEZWalletBackend.h/cpp         # Business logic, run as the core module phi_lez_wallet_ui_backend
     ├── LEZWalletAccountModel.h/cpp    # QAbstractListModel for accounts
     ├── LEZAccountFilterModel.h/cpp    # Proxy model for account filtering
+    ├── token_state.h/cpp              # The token and ATA programs' state, addresses and messages
+    ├── token_book.h/cpp               # The tokens this wallet follows, per network
+    ├── token_holdings.h/cpp           # Reads what each public account holds of them
+    ├── token_send.h/cpp               # Finds who a token goes to, and sends it
     └── qml/
         └── ExecutionZoneWalletView.qml  # QML frontend (+ sub-views)
 ```
+
+## Tokens
+
+A public account's page lists the tokens it holds besides the native one. LEZ has no list of an
+account's holdings, so the app looks in three places: the account itself, which can be a holding; the
+account's associated holding (an address the ATA program derives) of every token it follows; and the
+account's newest transactions, while the Explorer is up to date. A token it doesn't find is added by
+its token id (*Add token*). The list of tokens is kept per network.
+
+**No token is ever shown as genuine.** The chain records a token's name, but not its symbol or its
+decimals, and anyone can make a token of any name. A token that another app asked to list, and the
+person agreed to, goes by its symbol, with "Listed by <app>". Any other goes by its token id, in
+base units, marked "Unverified", with the name it gives itself in quotes, and its program: any
+program can have a token of the same id. Two listed ones of one id show theirs too.
+
+Tokens found in transactions stop joining the list once it holds 64, as anyone can send any number
+of made-up ones. A holding program that was only found that way never keeps what you send to others:
+only the network's, or one that you typed or agreed to in a listing for that same token, does.
+
+**Private accounts are never looked up.** A holding's address is derived from its owner's, so asking
+the sequencer for a private account's holdings would tell it whose they are. A private account's page
+has no token list, and a token can't be sent to one of the wallet's own private accounts.
+
+**Sending** is on Send's public tab: *Asset* appears when the From account holds tokens. What is
+paid is a holding of the token, not an account. So the app looks at the recipient first: an account
+that is a holding of the token is paid itself, any other at its associated holding. An account the
+chain has never seen is refused, unless it is this wallet's own: it may be a private account, whose
+tokens this app could neither show nor send. So is one with a program's data that has never signed
+anything, such as a pool or a vault, and so are mints, programs and holdings of any other token,
+which no key signs for. Where there is none, the app says so, makes one in a transaction of its own,
+which the sender pays for, waits until it is in a block, then sends. Fees are paid in the native
+token.
+
+`metadata.json`'s `lez_networks` has the ATA program of a network, as `ata_program`. On a network
+without one, *Add token* asks for it; it is used for that token alone.
 
 ## Intents
 
@@ -156,6 +199,22 @@ Never how many accounts there are.
 - only public accounts are offered: a private account's handle is derived from the wallet's
   seed, which this app doesn't hold. `kinds: ["private"]` alone is `failed`; with `"public"`
   too, the public ones are offered.
+
+**Provides `lez.tokens.watch`.** Another app asks the wallet to list a token, with the symbol and
+the decimals that the chain doesn't record: `{purpose, token: {schema: "lez.token.v1", chain:
+"lez:<network>", definition, program, holdingProgram, symbol, decimals}, expiresAt?}`. The three ids
+are 64 hex digits: the token (its mint), the token program it lives under, and the ATA program that
+keeps people's holdings of it. `symbol` is a letter and up to 15 more letters, digits, `-`, `_` or
+`.`, all ASCII, and doesn't read as the native token's, `decimals` is 0 to 30, `expiresAt` is in
+seconds. It waits like the two above, and the chain is matched as for `lez.accounts.select`. The
+person sees who asks, the symbol, the decimals, the whole token id, both programs, the name on chain
+and, when the token is listed already, what this replaces. A warning names any other token with that
+id or symbol. `ok` is `{state: "done"}`.
+
+- a token listed already with the same values is answered `ok` without asking;
+- `bad_request` for what doesn't parse; `failed` for a chain that isn't the wallet's network, and
+  when there is no such token on chain or the sequencer didn't answer; `cancelled` as for
+  `lez.accounts.select`. Only the person's own cancel comes after a dialog.
 
 **Asks**, each from the person's click:
 

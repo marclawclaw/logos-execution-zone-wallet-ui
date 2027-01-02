@@ -8,9 +8,11 @@ import Logos.Theme
 import Logos.Controls
 import Logos.Layouts
 import "views"
+import "controls"
 import "popups"
 import "explorer"
 import "explorer/ExplorerStatus.js" as ExplorerStatus
+import "Tokens.js" as Tokens
 
 Rectangle {
     id: root
@@ -136,7 +138,6 @@ Rectangle {
         // The app itself is on screen: the wallet is open and its recovery phrase, if it was
         // just made, has been acknowledged. Until then the way in stays full screen.
         readonly property bool appShown: currentComponent === mainView
-        onAppShownChanged: { depositPrompt.sync(); selectPrompt.sync() }
 
         function updateStack(walletOpen) {
             const target = !isStartupResolved ? loadingView
@@ -169,8 +170,6 @@ Rectangle {
     // A notice raised at startup (saved files gone, a wallet that can't be read) can come before
     // the view is connected: show what the backend holds once it is ready.
     onReadyChanged: {
-        depositPrompt.sync()
-        selectPrompt.sync()
         if (!ready) return
         asks.attach(root.backend.askOutcomes)
         d.updateStack(d.isWalletOpen)
@@ -206,24 +205,45 @@ Rectangle {
                 onResult({ ok: false, error: "", report: null })
                 return
             }
-            logos.watch(root.backend[slotName](slotArgs[0], slotArgs[1], slotArgs[2], feeParamsJson, true),
-                function(raw) {
-                    var obj = null
-                    try { obj = JSON.parse(raw) } catch (e) {}
-                    if (obj && obj.success && obj.is_dry_run) {
-                        onResult({ ok: true, report: obj, error: "", code: 0 })
-                    } else {
-                        var message = obj && obj.error ? obj.error : raw
-                        var m = String(message || "").match(/wallet FFI error (\d+)/)
-                        // detail: the wallet's own words, which the code alone loses.
-                        onResult({ ok: false, report: null, error: ffiErrors.format(message),
-                                   code: m ? parseInt(m[1]) : -1, detail: String(message || "") })
-                    }
-                },
+            if (slotName === "transferToken") {
+                tokenSender.price(slotArgs, feeParamsJson, function (recipient, raw) {
+                    onResult(raw.length > 0 ? Object.assign(read(raw), { recipient: recipient })
+                                            : { ok: false, report: null, error: Tokens.recipientProblem(recipient), code: -1 })
+                })
+                return
+            }
+            logos.watch(root.backend[slotName](...slotArgs, feeParamsJson, true),
+                function(raw) { onResult(estimator.read(raw)) },
                 function(error) {
                     onResult({ ok: false, report: null, error: qsTr("Error: %1").arg(error) })
                 })
         }
+
+        function read(raw) {
+            var obj = null
+            try { obj = JSON.parse(raw) } catch (e) {}
+            if (obj && obj.success && obj.is_dry_run)
+                return { ok: true, report: obj, error: "", code: 0 }
+            var message = obj && obj.error ? obj.error : raw
+            var m = String(message || "").match(/wallet FFI error (\d+)/)
+            // detail: the wallet's own words, which the code alone loses.
+            return { ok: false, report: null, error: ffiErrors.format(message),
+                     code: m ? parseInt(m[1]) : -1, detail: String(message || "") }
+        }
+    }
+
+    TokenSender {
+        id: tokenSender
+        function call(slot, args, feeParams, dryRun, done) {
+            logos.watch(root.backend[slot](...args, feeParams, dryRun), done,
+                        error => done(qsTr("Error: %1").arg(error)))
+        }
+        function look(ticket, from, token, to) { root.backend.findTokenRecipient(ticket, from, token, to) }
+    }
+    Connections {
+        target: root.backend
+        enabled: root.backend !== null
+        function onTokenRecipientFound(ticket, state, holding) { tokenSender.found(ticket, state, holding) }
     }
 
     // One send at a time, with the fee the Send form shows (Low / Market / Fast and any
@@ -232,7 +252,7 @@ Rectangle {
         id: sendFlow
 
         property var dashboard: null
-        // The backend slot and its (from, to, amount) arguments.
+        // The backend slot and its arguments, without the fee's.
         property string slot: ""
         property var args: []
         // Whether the real send generates a proof, which takes a while.
@@ -253,9 +273,18 @@ Rectangle {
             dashboard.transferPending = true
             dashboard.transferProving = proves
             root.walletProving = proves
-            logos.watch(root.backend[slot](args[0], args[1], args[2], feeParamsJson, false),
+            logos.watch(root.backend[slot](...args, feeParamsJson, false),
                 function(raw) { sendFlow.finish(raw) },
                 function(error) { sendFlow.finish(JSON.stringify({ success: false, error: qsTr("Error: %1").arg(error) })) })
+        }
+
+        // args as TokenSender has them.
+        function beginToken(view, args, makesHolding) {
+            if (!root.backend) return
+            dashboard = view
+            dashboard.transferPending = true
+            dashboard.transferProving = false
+            tokenSender.send(args, view.feeParams || "", makesHolding, raw => sendFlow.finish(raw))
         }
 
         function finish(raw) {
@@ -448,212 +477,116 @@ Rectangle {
         }
     }
 
+    // Other apps' requests, each intent's in its own dialog, one dialog at a time.
+    readonly property bool promptsBlocked: !root.ready || !d.appShown || receiveDepositDialog.visible
+                                           || selectAccountDialog.visible || listTokenDialog.visible
+
     // Another app asks where a deposit from the Logos Blockchain should land
-    // (lez.choose_deposit_account). The backend holds the request (depositRequest, one at a time:
-    // a newer one replaces the one waiting) and answers it; the person picks a public account
-    // here, and the answer carries its deposit code and the network's deposit channel, so the
-    // requester never builds either. A request that arrives before the app is shown waits until
-    // it is; on a network without a deposit channel it is refused, and a notice says so.
-    QtObject {
+    // (lez.choose_deposit_account). The person picks a public account, and the answer carries its
+    // deposit code and the network's deposit channel, so the requester never builds either. On a
+    // network without a deposit channel it is refused, and a notice says so.
+    RequestPrompt {
         id: depositPrompt
-
         objectName: "depositPrompt"
-
-        readonly property string request: root.backend ? root.backend.depositRequest : ""
-        readonly property string requester: root.backend ? root.backend.depositRequester : ""
-        // The request the dialog answers.
-        property string shown: ""
-        // The request the backend is asked about before the dialog opens for it.
-        property string presenting: ""
-
-        onRequestChanged: sync()
-
-        function sync() {
-            // Up from open() on, sliding in included, until it starts to close.
-            const showing = receiveDepositDialog.visible && !receiveDepositDialog.closing
-            if (request.length === 0) {
-                // Answered, replaced and gone, given up on by intents_module, or the app closes.
-                if (showing)
-                    receiveDepositDialog.finish()     // closes without declining
-                shown = ""
-                return
-            }
-            if (showing) {
-                // A newer request took the dialog: it names that app now, and answers it.
-                if (shown !== request) {
-                    shown = request
-                    receiveDepositDialog.retarget(requester)
-                }
-                return
-            }
-            // Closing: shown once it has closed (onClosed), after its decline went out.
-            if (receiveDepositDialog.visible || selectAccountDialog.visible || !root.ready || !d.appShown
-                    || presenting === request)
-                return
-            // The network has no deposit channel: the backend refuses rather than answer without
-            // one, and this says where to set it.
-            const req = request
-            const asker = requester
-            presenting = req
-            logos.watch(root.backend.presentDepositRequest(req),
-                function (why) {
-                    if (presenting === req) presenting = ""
-                    if (why === "no_channel") {
-                        d.showNotice(LogosNotice.Warning,
-                                     qsTr("%1 asked for an account to deposit into, but no deposit channel is set for %2. Set it in Settings, then try again.")
-                                         .arg(asker.length > 0 ? asker : qsTr("An app"))
-                                         .arg(root.networkNameOf(root.networkKey) || qsTr("this network")))
-                        return
-                    }
-                    if (why !== "" || req !== request || receiveDepositDialog.visible || selectAccountDialog.visible)
-                        return
-                    shown = req
-                    receiveDepositDialog.requesterName = asker
-                    receiveDepositDialog.open()
-                },
-                function (err) {
-                    if (presenting === req) presenting = ""
-                    console.warn("presentDepositRequest failed:", err)
-                })
+        dialog: receiveDepositDialog
+        request: root.backend ? root.backend.depositRequest : ""
+        requester: root.backend ? root.backend.depositRequester : ""
+        blocked: root.promptsBlocked
+        function present(request, done, failed) {
+            logos.watch(root.backend.presentDepositRequest(request), done, failed)
         }
-
-        function answer(accountIdHex) {
-            const req = shown
-            logos.watch(root.backend.answerDepositRequest(req, accountIdHex),
-                function (why) {
-                    if (req !== shown) return
-                    if (why === "")
-                        receiveDepositDialog.finish()
-                    else if (why === "key")
-                        receiveDepositDialog.fail(qsTr("Couldn't read this account's key. Is the account synced?"))
-                    else if (why === "no_channel")
-                        receiveDepositDialog.fail(qsTr("No deposit channel is set for this network. Set it in Settings."))
-                    // "replaced": the request is gone, and sync() closes or retargets the dialog.
-                },
-                function (err) { if (req === shown) receiveDepositDialog.fail(qsTr("Error: %1").arg(err)) })
-        }
-
-        function decline() {
-            if (shown.length > 0 && root.backend)
-                root.backend.declineDepositRequest(shown)
+        function decline(request) { root.backend?.declineDepositRequest(request) }
+        function fill() { receiveDepositDialog.retarget(depositPrompt.requester) }
+        onRefused: (code, requester) => {
+            if (code === "no_channel")
+                d.showNotice(LogosNotice.Warning,
+                             qsTr("%1 asked for an account to deposit into, but no deposit channel is set for %2. Set it in Settings, then try again.")
+                                 .arg(requester.length > 0 ? requester : qsTr("An app"))
+                                 .arg(root.networkNameOf(root.networkKey) || qsTr("this network")))
         }
     }
 
     // Another app asks the person to choose which of their accounts it may name
-    // (lez.accounts.select, LIP 601). As above: the backend holds the request (selectRequest, one at
-    // a time) and answers it; the person picks here, from the public accounts, none chosen to start
-    // with, and the answer names only what was picked. A request that arrives before the app is
-    // shown waits until it is, so a locked wallet is unlocked first; on a network other than the
-    // chain the request names the backend refuses it, and a notice says so.
-    QtObject {
+    // (lez.accounts.select, LIP 601): from the public accounts, none chosen to start with, and the
+    // answer names only what was picked. On a network other than the chain the request names the
+    // backend refuses it, and a notice says so.
+    RequestPrompt {
         id: selectPrompt
-
         objectName: "selectPrompt"
-
-        readonly property string request: root.backend ? root.backend.selectRequest : ""
-        readonly property string requester: root.backend ? root.backend.selectRequester : ""
-        readonly property string purpose: root.backend ? root.backend.selectPurpose : ""
-        readonly property bool many: root.backend ? root.backend.selectMany : false
-        // The request the dialog answers.
-        property string shown: ""
-        // The request the backend is asked about before the dialog opens for it.
-        property string presenting: ""
-
-        onRequestChanged: sync()
-
-        function sync() {
-            const showing = selectAccountDialog.visible && !selectAccountDialog.closing
-            if (request.length === 0) {
-                // Answered, replaced and gone, expired, given up on by intents_module, or the app closes.
-                if (showing)
-                    selectAccountDialog.finish()     // closes without declining
-                shown = ""
-                return
-            }
-            if (showing) {
-                // A newer request took the dialog: it names that app now, and answers it.
-                if (shown !== request) {
-                    shown = request
-                    selectAccountDialog.retarget(requester, purpose, root.networkNameOf(root.networkKey), many)
-                }
-                return
-            }
-            // Closing: shown once it has closed (onClosed), after its decline went out.
-            if (selectAccountDialog.visible || receiveDepositDialog.visible || !root.ready || !d.appShown
-                    || presenting === request)
-                return
-            const req = request
-            const asker = requester
-            const words = purpose
-            const takesMany = many
-            presenting = req
-            logos.watch(root.backend.presentSelectRequest(req),
-                function (why) {
-                    if (presenting === req) presenting = ""
-                    if (why === "chain") {
-                        d.showNotice(LogosNotice.Warning,
-                                     qsTr("%1 asked for an account on another network than %2, so it was refused.")
-                                         .arg(asker.length > 0 ? asker : qsTr("An app"))
-                                         .arg(root.networkNameOf(root.networkKey) || qsTr("this one")))
-                        return
-                    }
-                    if (why !== "" || req !== request || selectAccountDialog.visible || receiveDepositDialog.visible)
-                        return
-                    shown = req
-                    selectAccountDialog.requesterName = asker
-                    selectAccountDialog.purpose = words
-                    selectAccountDialog.networkName = root.networkNameOf(root.networkKey)
-                    selectAccountDialog.many = takesMany
-                    selectAccountDialog.open()
-                },
-                function (err) {
-                    if (presenting === req) presenting = ""
-                    console.warn("presentSelectRequest failed:", err)
-                })
+        dialog: selectAccountDialog
+        request: root.backend ? root.backend.selectRequest : ""
+        requester: root.backend ? root.backend.selectRequester : ""
+        blocked: root.promptsBlocked
+        function present(request, done, failed) {
+            logos.watch(root.backend.presentSelectRequest(request), done, failed)
         }
-
-        function answer(accountIdsJson) {
-            const req = shown
-            logos.watch(root.backend.answerSelectRequest(req, accountIdsJson),
-                function (why) {
-                    if (req !== shown) return
-                    if (why === "")
-                        selectAccountDialog.finish()
-                    else if (why === "unknown" || why === "invalid")
-                        selectAccountDialog.fail(qsTr("That choice isn't possible. Choose again."))
-                    // "replaced" and "expired": the request is gone, and sync() closes or retargets the dialog.
-                },
-                function (err) { if (req === shown) selectAccountDialog.fail(qsTr("Error: %1").arg(err)) })
+        function decline(request) { root.backend?.declineSelectRequest(request) }
+        function fill() {
+            selectAccountDialog.retarget(selectPrompt.requester, root.backend.selectPurpose,
+                                         root.networkNameOf(root.networkKey), root.backend.selectMany)
         }
-
-        function decline() {
-            if (shown.length > 0 && root.backend)
-                root.backend.declineSelectRequest(shown)
+        onRefused: (code, requester) => {
+            if (code === "chain")
+                root.refusedForChain(qsTr("%1 asked for an account on another network than %2, so it was refused."), requester)
         }
     }
 
-    // A request waiting for the wallet to open is shown once it is.
-    Connections {
-        target: d
-        function onIsWalletOpenChanged() { depositPrompt.sync(); selectPrompt.sync() }
+    // Another app asks the person to list a token (lez.tokens.watch). The backend first asks the
+    // chain whether the token is there, and answers by itself when it isn't, or is listed the same
+    // already. A newer request waits for its own check, so an open dialog closes for it.
+    RequestPrompt {
+        id: tokenPrompt
+        objectName: "tokenPrompt"
+        dialog: listTokenDialog
+        request: root.backend ? root.backend.tokenRequest : ""
+        requester: root.backend ? root.backend.tokenRequester : ""
+        blocked: root.promptsBlocked
+        takesOver: false
+        readonly property string offered: root.backend?.tokenOffered?.request ?? ""
+        onOfferedChanged: if (offered.length > 0) sync()
+        function present(request, done, failed) {
+            logos.watch(root.backend.presentTokenRequest(request), done, failed)
+        }
+        function decline(request) { root.backend?.declineTokenRequest(request) }
+        function fill() {
+            listTokenDialog.retarget(tokenPrompt.requester, root.backend.tokenPurpose,
+                                     root.networkNameOf(root.networkKey), root.backend.tokenOffered)
+        }
+        onRefused: (code, requester) => {
+            if (code === "chain")
+                root.refusedForChain(qsTr("%1 asked to list a token on another network than %2, so it was refused."), requester)
+        }
+    }
+
+    function refusedForChain(words, requester) {
+        d.showNotice(LogosNotice.Warning, words.arg(requester.length > 0 ? requester : qsTr("An app"))
+                                               .arg(root.networkNameOf(root.networkKey) || qsTr("this one")))
     }
 
     ReceiveDepositDialog {
         id: receiveDepositDialog
         publicAccountModel: root.publicAccountModel
-        onAccountChosen: (accountIdHex) => depositPrompt.answer(accountIdHex)
-        onDeclined: depositPrompt.decline()
-        // A request that came while it closed.
-        onClosed: { depositPrompt.sync(); selectPrompt.sync() }
+        onAccountChosen: accountIdHex => depositPrompt.answer(
+            (request, done, failed) => logos.watch(root.backend.answerDepositRequest(request, accountIdHex), done, failed),
+            code => code === "key" ? qsTr("Couldn't read this account's key. Is the account synced?")
+                  : code === "no_channel" ? qsTr("No deposit channel is set for this network. Set it in Settings.") : "")
+        onDeclined: depositPrompt.declineShown()
     }
 
     SelectAccountDialog {
         id: selectAccountDialog
         publicAccountModel: root.publicAccountModel
-        onAccountsChosen: (accountIdsJson) => selectPrompt.answer(accountIdsJson)
-        onDeclined: selectPrompt.decline()
-        // A request that came while it closed.
-        onClosed: { depositPrompt.sync(); selectPrompt.sync() }
+        onAccountsChosen: accountIdsJson => selectPrompt.answer(
+            (request, done, failed) => logos.watch(root.backend.answerSelectRequest(request, accountIdsJson), done, failed),
+            code => code === "unknown" || code === "invalid" ? qsTr("That choice isn't possible. Choose again.") : "")
+        onDeclined: selectPrompt.declineShown()
+    }
+
+    ListTokenDialog {
+        id: listTokenDialog
+        onAgreed: tokenPrompt.answer(
+            (request, done, failed) => logos.watch(root.backend.answerTokenRequest(request), done, failed), () => "")
+        onDeclined: tokenPrompt.declineShown()
     }
 
     SetLabelDialog {
@@ -703,6 +636,32 @@ Rectangle {
                         return
                     setLabelDialog.reportSaveError(error)
                 })
+        }
+    }
+
+    AddTokenDialog {
+        id: addTokenDialog
+
+        // An answer to an older try is dropped.
+        property int ticket: 0
+
+        onAddRequested: (mint, holdingProgram) => {
+            if (!root.backend) {
+                addTokenDialog.answered("missing")
+                return
+            }
+            addTokenDialog.ticket += 1
+            root.backend.addToken(addTokenDialog.ticket, mint, holdingProgram)
+        }
+    }
+    Connections {
+        target: root.backend
+        enabled: root.backend !== null
+        function onTokenAdded(ticket, code) {
+            if (!addTokenDialog.busy || ticket !== addTokenDialog.ticket) return
+            addTokenDialog.answered(code)
+            if (code === "")
+                d.showNotice(LogosNotice.Success, qsTr("Token added. It shows under each public account that holds it."))
         }
     }
 
@@ -1302,6 +1261,9 @@ Rectangle {
                 }
                 onTransferPublicRequested: (fromId, toAddress, amount) =>
                     sendFlow.begin(appView, "transferPublic", [fromId, toAddress, amount], false)
+                transferMaking: tokenSender.step === "making"
+                onTransferTokenRequested: (fromId, token, toId, baseUnits, makesHolding) =>
+                    sendFlow.beginToken(appView, [fromId, token, toId, baseUnits], makesHolding)
                 onTransferPrivateRequested: (fromId, toKeysJsonOrAddress, amount) =>
                     sendFlow.begin(appView, "transferPrivate", [fromId, toKeysJsonOrAddress, amount], true)
                 onTransferPrivateOwnedRequested: (fromId, toAccountId, amount) =>
@@ -1314,6 +1276,7 @@ Rectangle {
                     sendFlow.begin(appView, "transferDeshielded", [fromId, toAccountId, amount], true)
                 onBridgeWithdrawRequested: (fromId, bedrockAccountPkHex, amount) =>
                     sendFlow.begin(appView, "bridgeWithdraw", [fromId, bedrockAccountPkHex, amount], false)
+                onAddTokenRequested: addTokenDialog.open()
                 onLabelRequested: (accountId, isPublic) => {
                     setLabelDialog.accountId = accountId
                     setLabelDialog.isPublic = isPublic

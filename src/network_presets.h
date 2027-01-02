@@ -5,10 +5,14 @@
 #include <QString>
 #include <QStringList>
 
+#include "explorer/explorer_data.h"
+
 // metadata.json's lez_networks: the networks this release knows. For each, the sequencer the
 // network page offers, the channel a deposit to this wallet names, the network's indexer the
 // Explorer reads from (JSON-RPC; "" none: it follows the channel through the local Blockchain
-// node) and the chain id that node reports there ("" not compared).
+// node), the chain id that node reports there ("" not compared) and, where the Associated Token
+// Account program is deployed, its id: a token typed by hand doesn't say which program keeps its
+// holdings (ata_program; missing: the person is asked).
 //
 // The backend reads them when it starts, from its own metadata.json (the builder ships it beside
 // the plugin). The channel decides where a deposit's funds go, so it is never guessed: a malformed
@@ -19,6 +23,7 @@ struct NetworkPreset {
     QString channelId;  // 64 hex, lowercase; "" none
     QString indexerUrl; // http(s) URL; "" none
     QString chainId;    // "" not compared
+    QString ataProgram; // 64 hex, lowercase (Base58 in metadata.json, as lez-programs publishes it); "" none
 };
 
 struct NetworkPresets {
@@ -55,6 +60,13 @@ inline NetworkPreset readNetworkPreset(const QJsonObject& networks, const QStrin
         problems << QStringLiteral("lez_networks.%1.indexer is not an http(s) URL: \"%2\"").arg(key, indexer);
 
     p.chainId = text("chain_id");
+
+    const QString ata = text("ata_program");
+    QByteArray ataId;
+    if (explorer::base58Decode(ata, ataId) && ataId.size() == 32)
+        p.ataProgram = QString::fromLatin1(ataId.toHex());
+    else if (!ata.isEmpty())
+        problems << QStringLiteral("lez_networks.%1.ata_program is not a Base58 account id: \"%2\"").arg(key, ata);
     return p;
 }
 

@@ -1075,7 +1075,11 @@ void ExplorerService::search(int ticket, const QString& query) {
     answerLater([finish](bool, const QString&) { finish(); });
 }
 
-// An account's newest transactions, newest first (see explorer::NewestTxsProbe).
+bool ExplorerService::upToDate() const {
+    return m_syncStatus.value(QStringLiteral("state")).toInt() == ExplorerState::UpToDate;
+}
+
+// See explorer::NewestTxsProbe.
 void ExplorerService::readNewestTxs(const QString& accountId, std::function<void(const QVariantList&)> done) {
     auto probe = std::make_shared<NewestTxsProbe>(kAccountTxs);
     auto reads = std::make_shared<int>(0);
