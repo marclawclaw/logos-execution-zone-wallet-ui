@@ -69,6 +69,9 @@ private slots:
         QTest::newRow("purpose line separator") << with("purpose", QString("a") + QChar(0x2028) + "b");
         QTest::newRow("purpose zero width") << with("purpose", QString("a") + QChar(0x200b) + "b");
         QTest::newRow("purpose right to left") << with("purpose", QString("a") + QChar(0x202e) + "b");
+        QTest::newRow("purpose wide space") << with("purpose", QString("a") + QChar(0x00a0) + "b");
+        QTest::newRow("purpose spaces in a row") << with("purpose", "a  b");
+        QTest::newRow("purpose stacked accents") << with("purpose", QString("a") + QString(QChar(0x0301)).repeated(3));
         QTest::newRow("purpose blank letter") << with("purpose", QString(QChar(0x3164)));
         QTest::newRow("module empty") << with("module", "");
         QTest::newRow("module capital") << with("module", "Zxmr_module");

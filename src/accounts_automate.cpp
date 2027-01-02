@@ -10,6 +10,8 @@ namespace {
 
 constexpr int kMaxPurpose = 256;
 constexpr int kMaxInstructions = 16;
+// The accents a letter may carry: a stack of them covers the lines around it.
+constexpr int kMaxMarks = 2;
 
 Parsed badRequest(const QString& why) { return {{}, QStringLiteral("bad_request"), why}; }
 
@@ -40,6 +42,21 @@ bool isHidden(char32_t c) {
            || c == 0x2800 || c == 0x3164 || (c >= 0xfe00 && c <= 0xfe0f) || c == 0xffa0 || (c >= 0xe0100 && c <= 0xe01ef);
 }
 
+// Text that could be laid out to pass for the sheet's own: blank lines made of spaces, or a stack of accents.
+bool breaksLayout(const QList<uint>& text) {
+    int spaces = 0, marks = 0;
+    for (const uint c : text) {
+        const QChar::Category category = QChar::category(c);
+        if (category == QChar::Separator_Space && c != 0x20)
+            return true;
+        spaces = c == 0x20 ? spaces + 1 : 0;
+        marks = category == QChar::Mark_NonSpacing || category == QChar::Mark_Enclosing ? marks + 1 : 0;
+        if (spaces > 1 || marks > kMaxMarks)
+            return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 Parsed parse(const QString& paramsJson) {
@@ -61,6 +78,8 @@ Parsed parse(const QString& paramsJson) {
     for (const uint c : purpose)
         if (isHidden(c))
             return badRequest(QStringLiteral("purpose holds a control or invisible character"));
+    if (breaksLayout(purpose))
+        return badRequest(QStringLiteral("purpose holds spaces in a row, a space that isn't the plain one, or stacked accents"));
 
     if (!isName(params.value(QStringLiteral("module"))))
         return badRequest(QStringLiteral("module is not a module's name"));

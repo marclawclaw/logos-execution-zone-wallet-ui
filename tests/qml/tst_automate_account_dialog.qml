@@ -23,6 +23,7 @@ Item {
     AutomateAccountDialog {
         id: dialog
         parent: host
+        readyAfter: 1
     }
     SignalSpy { id: allowedSpy; target: dialog; signalName: "allowed" }
     SignalSpy { id: declinedSpy; target: dialog; signalName: "declined" }
@@ -47,6 +48,7 @@ Item {
         function open() {
             dialog.open()
             tryVerify(() => dialog.opened)
+            tryVerify(() => dialog.ready)
             verify(waitForPolish(host.Window.window))
         }
         function cleanup() {
@@ -71,7 +73,7 @@ Item {
             verify(details.indexOf("CZ8YUVdk…") === 0, details)
             verify(details.indexOf("2.5") > 0, details)
             compare(textOf("automateSteps"), "register deposit key image, open justification")
-            compare(textOf("automateProgram"), "0c0c0c0c…0c0c0c")
+            compare(textOf("automateProgram"), "0c".repeat(32))
             // The requester's own words, and only as text.
             compare(textOf("automatePurpose"), "zxmr_ui says: Register <b>key images</b> on time.")
             compare(item("automatePurpose").textFormat, Text.PlainText)
@@ -107,6 +109,28 @@ Item {
             open()
             compare(item("automate90Days").checked, true)
             compare(item("automateNoEnd").checked, false)
+        }
+
+        // A click meant for the sheet before it does not allow this one.
+        function test_allow_works_only_once_the_sheet_was_up_for_a_moment() {
+            dialog.finish()
+            tryVerify(() => !dialog.visible)
+            dialog.readyAfter = 300
+            dialog.open()
+            tryVerify(() => dialog.opened)
+            mouseClick(item("automateAllow"))
+            compare(allowedSpy.count, 0)
+            tryCompare(item("automateAllow"), "enabled", true)
+            dialog.readyAfter = 1
+        }
+
+        function test_what_it_replaces_is_said() {
+            verify(!item("automateReplaces").visible)
+            const held = { module: "zxmr_module", account: host.savings, instructions: ["settle_justification"], expiresAt: 0, state: "live" }
+            dialog.grants = [Object.assign({}, held, { module: "another" }), Object.assign({}, held, { state: "ended" }), held]
+            compare(textOf("automateReplaces"), "This replaces what you allow zxmr_module with this account now: settle justification, no end date.")
+            verify(item("automateReplaces").visible)
+            dialog.grants = []
         }
 
         function test_decline_and_escape_decline_once() {

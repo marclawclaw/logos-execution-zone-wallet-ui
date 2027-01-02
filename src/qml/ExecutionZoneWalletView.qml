@@ -754,6 +754,7 @@ Rectangle {
     AutomateAccountDialog {
         id: automateAccountDialog
         publicAccountModel: root.publicAccountModel
+        grants: root.backend ? root.backend.automationGrants : []
         onAllowed: (expiresAt) => automatePrompt.allow(expiresAt)
         onDeclined: automatePrompt.decline()
         // A request that came while it closed.

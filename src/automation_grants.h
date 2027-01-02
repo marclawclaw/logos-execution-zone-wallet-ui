@@ -45,8 +45,8 @@ public:
 
     // `grant` is about to go to its module: kept as Revoking until confirm().
     void add(Grant grant);
-    // The module took it: live, and the only one for its module and account, as it replaced there
-    // whatever the module held.
+    // The module took it: live, in place of every older one for its module and account, as it
+    // replaced there whatever the module held.
     void confirm(const QString& id);
     // A live grant is to be taken back.
     void revoke(const QString& id);
@@ -54,7 +54,7 @@ public:
     void revokeReplacedBy(const QString& id);
     // The module no longer holds it.
     void acknowledge(const QString& id);
-    // Ends the live grants past their end (no grace), and keeps the last 20 ended. True when one ended.
+    // Ends the grants past their end (no grace), and keeps the last 20 ended. True when one ended.
     bool expire(qint64 nowSecs);
     // The person has seen that it ended.
     void dismiss(const QString& id);

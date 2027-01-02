@@ -60,6 +60,25 @@ private slots:
         QCOMPARE(states(s), QStringList{"a:live"});
     }
 
+    void oneSentAfterAnotherOutlivesItsAnswer() {
+        Store s;
+        s.load(path);
+        s.add(grant("a"));
+        s.add(grant("b"));
+        s.confirm("a");
+        QCOMPARE(states(s), (QStringList{"a:live", "b:revoking"}));
+        s.confirm("b");
+        QCOMPARE(states(s), QStringList{"b:live"});
+    }
+
+    void aRevokeNeverConfirmedEndsWithItsGrant() {
+        Store s;
+        s.load(path);
+        s.add(grant("a"));
+        QVERIFY(s.expire(2000));
+        QCOMPARE(states(s), QStringList{"a:ended"});
+    }
+
     void aRevokeWaitsForItsAcknowledgement() {
         Store s;
         s.load(path);

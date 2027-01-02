@@ -91,6 +91,10 @@ void LezAutomation::revoke(const QString& id) {
 }
 
 void LezAutomation::dismiss(const QString& id) {
+    // Out of sight here, it must be gone there: a clock set back could bring it back to life.
+    for (const Grant& g : m_store.grants())
+        if (g.id == id && g.state == State::Ended)
+            m_call(g.module, QStringLiteral("lez_automation_revoke"), g.id, [](const QString&) {});
     m_store.dismiss(id);
     save();
     emit changed();

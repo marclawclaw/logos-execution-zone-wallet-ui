@@ -142,8 +142,11 @@ void Store::confirm(const QString& id) {
     if (!g)
         return;
     g->state = State::Live;
+    // Not one sent after it: that one replaces this, once the module answers.
     const Grant live = *g;
-    m_grants.removeIf([&](const Grant& other) { return other.id != live.id && samePair(other, live); });
+    const auto older = std::remove_if(m_grants.begin(), m_grants.begin() + (g - m_grants.data()),
+                                      [&](const Grant& other) { return samePair(other, live); });
+    m_grants.erase(older, std::find_if(older, m_grants.end(), [&](const Grant& other) { return other.id == live.id; }));
 }
 
 void Store::revoke(const QString& id) {
@@ -167,7 +170,8 @@ void Store::dismiss(const QString& id) { remove(id, State::Ended); }
 bool Store::expire(qint64 nowSecs) {
     bool ended = false;
     for (Grant& g : m_grants) {
-        if (g.state == State::Live && g.expiresAt != 0 && nowSecs >= g.expiresAt) {
+        // One taken back and never confirmed (its module may be gone) ends like any other.
+        if (g.state != State::Ended && g.expiresAt != 0 && nowSecs >= g.expiresAt) {
             g.state = State::Ended;
             ended = true;
         }

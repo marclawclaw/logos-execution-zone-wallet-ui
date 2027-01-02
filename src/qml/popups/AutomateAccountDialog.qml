@@ -24,6 +24,8 @@ LogosDialog {
     // {purpose, module, account (hex), program (hex), instructions}
     property var asked: ({})
     property var publicAccountModel: null
+    // The backend's automationGrants.
+    property var grants: []
     // Allowed, and waiting for the module to take it.
     property bool busy: false
     property string errorText: ""
@@ -32,6 +34,17 @@ LogosDialog {
     property bool noEnd: false
 
     readonly property string moduleName: root.asked.module ?? ""
+    // The permission this one takes the place of: the module holds one an account.
+    readonly property var replaced: root.grants.find(g => g.state === "live" && g.module === root.asked.module
+                                                         && g.account === root.asked.account) ?? null
+    // Not yet while the sheet has just opened: a click meant for what was there before is no answer to it.
+    property bool ready: false
+    property int readyAfter: 800
+    Timer {
+        interval: root.readyAfter
+        running: root.opened && !root.ready
+        onTriggered: root.ready = true
+    }
     readonly property string appName: root.requesterName.length > 0 ? root.requesterName : qsTr("The app")
     // The account's row, once the wallet has listed it: nothing is allowed for one not shown.
     readonly property var account: accounts.rowFor(root.asked.account ?? "")
@@ -69,6 +82,7 @@ LogosDialog {
         root.closing = false
         root.busy = false
         root.errorText = ""
+        root.ready = false
         root.offeredEnd = Math.floor(Date.now() / 1000) + 90 * 24 * 60 * 60
         root.noEnd = false
     }
@@ -137,7 +151,13 @@ LogosDialog {
             Value { objectName: "automateSteps"; text: Automation.steps(root.asked.instructions ?? []) }
 
             Label { text: qsTr("To program") }
-            Value { objectName: "automateProgram"; text: Format.shortenMiddle(root.asked.program ?? "", 8, 6) }
+            LogosSelectableText {
+                objectName: "automateProgram"
+                Layout.fillWidth: true
+                wrapMode: TextEdit.WrapAnywhere
+                font.pixelSize: Theme.typography.secondaryText
+                text: root.asked.program ?? ""
+            }
         }
 
         LogosText {
@@ -146,6 +166,17 @@ LogosDialog {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: qsTr("%1 says: %2").arg(root.appName).arg(root.asked.purpose ?? "")
+        }
+
+        LogosText {
+            objectName: "automateReplaces"
+            Layout.fillWidth: true
+            visible: root.replaced !== null
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: root.replaced === null ? "" : qsTr("This replaces what you allow %1 with this account now: %2, %3.")
+                                                    .arg(root.moduleName).arg(Automation.steps(root.replaced.instructions))
+                                                    .arg(Automation.when(root.replaced))
         }
 
         ColumnLayout {
@@ -209,7 +240,7 @@ LogosDialog {
                     LogosButton {
                         objectName: "automateAllow"
                         text: root.busy ? qsTr("Waiting for the module…") : qsTr("Allow, and mark the account hot")
-                        enabled: !root.busy && root.account !== null
+                        enabled: root.ready && !root.busy && root.account !== null
                         onClicked: {
                             root.busy = true
                             root.errorText = ""
