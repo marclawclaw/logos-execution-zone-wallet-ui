@@ -430,7 +430,7 @@ private slots:
     // It waits for the person with what it asked for; allowed, it is answered once the module took the grant.
     void anAllowedAutomationAnswersOnceTheModuleTookIt() {
         automating("a1");
-        QCOMPARE(automateRequester, QStringLiteral("zxmr_ui"));
+        QCOMPARE(automateRequester, QStringLiteral("zXMR"));
         QCOMPARE(automateAsked.module, QStringLiteral("zxmr_module"));
         QCOMPARE(in->presentAutomate("a1", true), QString());
         QString granted, asker;
@@ -440,7 +440,7 @@ private slots:
             return QString();
         }), QString());
         QCOMPARE(granted, kHex);
-        QCOMPARE(asker, QStringLiteral("zxmr_ui"));
+        QCOMPARE(asker, QStringLiteral("zXMR"));
         QCOMPARE(automateRequest, QString());
         QTest::qWait(50);
         QCOMPARE(answers("a1"), 0);
