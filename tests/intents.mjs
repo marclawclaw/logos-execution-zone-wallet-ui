@@ -488,7 +488,7 @@ test("intents: lez.accounts.automate, a module that isn't there is granted nothi
   await app.waitFor(async () => {
     if (await wallet(app, "automateAccountDialog.visible") !== false) throw new Error("still on screen");
     const notice = await wallet(app, "d.noticeMessage");
-    if (!/no_such_module didn't answer, so it may not sign by itself/.test(notice)) throw new Error(notice);
+    if (!/no_such_module didn't answer, so this was taken back/.test(notice)) throw new Error(notice);
   }, { timeout: 10000, interval: 250, description: "the sheet to close, and the notice" });
 });
 

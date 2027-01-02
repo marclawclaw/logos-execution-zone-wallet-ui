@@ -68,7 +68,7 @@ QString LezAutomation::allow(const accounts_automate::Request& request, const QS
             return;  // stopped, and taken back
         const QJsonValue ok = okOf(json);
         const QString error = !ok.isBool() ? QStringLiteral("no_reply") : ok.toBool() ? QString() : QStringLiteral("refused");
-        qInfo().noquote() << "phi_lez_wallet_ui:" << grant.module << "was granted automation:"
+        qInfo().noquote() << "phi_lez_wallet_ui:" << grant.module << "was sent an automation grant:"
                           << (error.isEmpty() ? QStringLiteral("ok") : error + " " + json.left(200));
         if (error.isEmpty())
             m_store.confirm(grant.id);

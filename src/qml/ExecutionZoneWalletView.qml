@@ -708,10 +708,10 @@ Rectangle {
             if (req === shown && automateAccountDialog.busy)
                 automateAccountDialog.finish()
             if (outcome === "refused")
-                d.showNotice(LogosNotice.Error, qsTr("%1 refused this, so it may not sign by itself.")
+                d.showNotice(LogosNotice.Error, qsTr("%1 refused this, so nothing new was allowed.")
                                                     .arg(automateAccountDialog.moduleName))
             else if (outcome === "no_reply")
-                d.showNotice(LogosNotice.Error, qsTr("%1 didn't answer, so it may not sign by itself. Settings shows it until it confirms that.")
+                d.showNotice(LogosNotice.Error, qsTr("%1 didn't answer, so this was taken back. Settings shows it until the module confirms that.")
                                                     .arg(automateAccountDialog.moduleName))
         }
 
