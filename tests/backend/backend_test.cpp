@@ -258,7 +258,7 @@ private slots:
     // is answered until a pick, and the receipt names only the account picked.
     void aSelectRequestWaitsAndAPickAnswersItWithTheReceipt() {
         selecting("s1");
-        QCOMPARE(selectRequester, QStringLiteral("zxmr_ui"));
+        QCOMPARE(selectRequester, QStringLiteral("zXMR"));
         QCOMPARE(selectPurpose, QStringLiteral("Choose the account the curator acts as in zXMR."));
         QCOMPARE(selectChain, QStringLiteral("lez:local"));
         QVERIFY(!selectMany);
@@ -315,6 +315,7 @@ private slots:
         QCOMPARE(in->deliver("p1", kSelect, privateOnly, "zxmr_ui_backend"), kTaken);
         QTRY_COMPARE_WITH_TIMEOUT(answers("p1"), 1, 5000);
         QCOMPARE(answer("p1").error, QStringLiteral("failed"));
+        QVERIFY(!in->selectAsked().privateKind);
         // A request past its expiresAt: cancelled.
         QCOMPARE(in->deliver("e1", kSelect, selectParams("lez:local", "one", {{"expiresAt", 1}}), "zxmr_ui_backend"), kTaken);
         QTRY_COMPARE_WITH_TIMEOUT(answers("e1"), 1, 5000);
@@ -521,7 +522,7 @@ private slots:
     void aListedTokenIsAnsweredDone() {
         watching("t1");
         QCOMPARE(in->tokenRequest().token.symbol, QStringLiteral("zXMR-1"));
-        QCOMPARE(in->tokenRequest().token.addedBy, QStringLiteral("zxmr_ui"));
+        QCOMPARE(in->tokenRequest().token.addedBy, QStringLiteral("zXMR"));
         QCOMPARE(in->presentToken("t1", "local"), QString());
         int listed = 0;
         QCOMPARE(in->answerToken("t2", [&] { ++listed; }), QStringLiteral("replaced"));

@@ -508,7 +508,7 @@ Rectangle {
     }
 
     // Another app asks the person to choose which of their accounts it may name
-    // (lez.accounts.select, LIP 601): from the public accounts, none chosen to start with, and the
+    // (lez.accounts.select, LIP 601): from the wallet's accounts, none chosen to start with, and the
     // answer names only what was picked. On a network other than the chain the request names the
     // backend refuses it, and a notice says so.
     RequestPrompt {
@@ -524,7 +524,8 @@ Rectangle {
         function decline(request) { root.backend?.declineSelectRequest(request) }
         function fill() {
             selectAccountDialog.retarget(selectPrompt.requester, root.backend.selectPurpose,
-                                         root.networkNameOf(root.networkKey), root.backend.selectMany)
+                                         root.networkTitleOf(root.networkKey), root.backend.selectMany,
+                                         root.backend.selectPublic, root.backend.selectPrivate)
         }
         onRefused: (code, requester) => {
             if (code === "chain")
@@ -616,7 +617,7 @@ Rectangle {
         function decline(request) { root.backend?.declineTokenRequest(request) }
         function fill() {
             listTokenDialog.retarget(tokenPrompt.requester, root.backend.tokenPurpose,
-                                     root.networkNameOf(root.networkKey), root.backend.tokenOffered)
+                                     root.networkTitleOf(root.networkKey), root.backend.tokenOffered)
         }
         onRefused: (code, requester) => {
             if (code === "chain")
@@ -642,6 +643,7 @@ Rectangle {
     SelectAccountDialog {
         id: selectAccountDialog
         publicAccountModel: root.publicAccountModel
+        privateAccountModel: root.privateAccountModel
         onAccountsChosen: accountIdsJson => selectPrompt.answer(
             (request, done, failed) => logos.watch(root.backend.answerSelectRequest(request, accountIdsJson), done, failed),
             code => code === "unknown" || code === "invalid" ? qsTr("That choice isn't possible. Choose again.") : "")
@@ -772,6 +774,14 @@ Rectangle {
         case "local":   return qsTr("Local")
         case "custom":  return qsTr("Custom")
         default:        return ""
+        }
+    }
+    // The same where it stands alone.
+    function networkTitleOf(key) {
+        switch (key) {
+        case "local":  return qsTr("Local network")
+        case "custom": return qsTr("Custom network")
+        default:       return root.networkNameOf(key)
         }
     }
     readonly property string networkKey: root.backend ? root.backend.networkKey : ""

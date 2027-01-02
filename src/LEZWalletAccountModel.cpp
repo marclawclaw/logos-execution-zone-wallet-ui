@@ -184,14 +184,10 @@ bool LEZWalletAccountModel::isPublicAccount(const QString& accountId, bool defau
     return defaultValue;
 }
 
-bool LEZWalletAccountModel::publicAccountName(const QString& accountId, QString* name) const
+const LEZWalletAccountEntry* LEZWalletAccountModel::find(const QString& accountId) const
 {
-    for (const LEZWalletAccountEntry& e : m_entries) {
-        if (e.isPublic && e.accountId.compare(accountId, Qt::CaseInsensitive) == 0) {
-            if (name)
-                *name = e.name;
-            return true;
-        }
-    }
-    return false;
+    for (const LEZWalletAccountEntry& e : m_entries)
+        if (e.accountId.compare(accountId, Qt::CaseInsensitive) == 0)
+            return &e;
+    return nullptr;
 }

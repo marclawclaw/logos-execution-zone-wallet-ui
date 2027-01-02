@@ -152,17 +152,17 @@ Parsed parse(const QString& paramsJson, qint64 nowSecs) {
     if (const Check bad = wallet_request::readChain(r.effect.value(QStringLiteral("chain")), QStringLiteral("effect.chain"), r.chain))
         return refuse(*bad);
 
-    bool publicKind = true;
+    bool privateAsked = false;
     if (r.effect.contains(QStringLiteral("kinds"))) {
         const QJsonValue kinds = r.effect.value(QStringLiteral("kinds"));
         if (!kinds.isArray() || kinds.toArray().isEmpty())
             return badRequest(QStringLiteral("effect.kinds is not a list of one or more kinds"));
-        publicKind = false;
+        r.publicKind = false;
         for (const QJsonValue& k : kinds.toArray()) {
             const QString kind = k.toString();
             if (kind != QLatin1String("public") && kind != QLatin1String("private"))
                 return badRequest(QStringLiteral("effect.kinds holds a kind that is neither public nor private"));
-            publicKind = publicKind || kind == QLatin1String("public");
+            (kind == QLatin1String("public") ? r.publicKind : privateAsked) = true;
         }
     }
     if (r.effect.contains(QStringLiteral("count"))) {
@@ -175,7 +175,7 @@ Parsed parse(const QString& paramsJson, qint64 nowSecs) {
         const QString id = r.effect.value(QStringLiteral("id")).toString();
         if (id != QLatin1String("handle") && id != QLatin1String("account"))
             return badRequest(QStringLiteral("effect.id is neither handle nor account"));
-        r.id = id;
+        r.privateKind = privateAsked && id == QLatin1String("account");
     }
 
     if (params.contains(QStringLiteral("exact")) && !params.value(QStringLiteral("exact")).isBool())
@@ -211,8 +211,8 @@ Parsed parse(const QString& paramsJson, qint64 nowSecs) {
     const QJsonValue legs = params.value(QStringLiteral("legs"));
     if (legs.isArray() && !legs.toArray().isEmpty())
         return refuse(QStringLiteral("failed"), QStringLiteral("legs: this wallet decides one effect at a time"));
-    if (!publicKind)
-        return refuse(QStringLiteral("failed"), QStringLiteral("kinds: only private accounts, which this wallet does not offer"));
+    if (!r.publicKind && !r.privateKind)
+        return refuse(QStringLiteral("failed"), QStringLiteral("kinds: only private accounts, which this wallet does not name by handle"));
 
     Parsed p;
     p.request = r;
@@ -240,9 +240,11 @@ QJsonObject receipt(const Request& request, const QVector<Account>& picked, QStr
         if (seen.contains(QString::fromStdString(hex)))
             return fail(QStringLiteral("an account was picked twice"));
         seen.insert(QString::fromStdString(hex));
+        if (!(a.isPrivate ? request.privateKind : request.publicKind))
+            return fail(QStringLiteral("an account of a kind the request does not take was picked"));
         QJsonObject entry{
             {QStringLiteral("ref"), request.chain + QLatin1Char(':') + QString::fromStdString(deposit_target::base58FromHex(hex))},
-            {QStringLiteral("kind"), QStringLiteral("public")}};
+            {QStringLiteral("kind"), a.isPrivate ? QStringLiteral("private") : QStringLiteral("public")}};
         if (!a.label.trimmed().isEmpty())
             entry.insert(QStringLiteral("label"), a.label.trimmed());
         accounts.append(entry);

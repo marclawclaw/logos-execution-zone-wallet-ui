@@ -44,9 +44,11 @@ QJsonObject parseObject(const QString& s) {
     return QJsonDocument::fromJson(s.toUtf8()).object();
 }
 // The asking app, as Basecamp shows it: an app asks through its backend, `<app>_backend`.
+// intents_module gives no name for the person, so an app whose id isn't its name is named here.
 QString appOf(const QString& module) {
     const QString suffix = QStringLiteral("_backend");
-    return module.endsWith(suffix) ? module.left(module.size() - suffix.size()) : module;
+    const QString app = module.endsWith(suffix) ? module.left(module.size() - suffix.size()) : module;
+    return app == QLatin1String("zxmr_ui") ? QStringLiteral("zXMR") : app;
 }
 }  // namespace
 

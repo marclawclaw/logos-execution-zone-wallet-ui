@@ -211,6 +211,8 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     setAutomateRequest(QString());
     setAutomateRequester(QString());
     setAutomationProblem(QString());
+    setSelectPublic(false);
+    setSelectPrivate(false);
     setTokenRequest(QString());
     setTokenRequester(QString());
     setTokenPurpose(QString());
@@ -263,6 +265,8 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
                 setSelectPurpose(purpose);
                 setSelectMany(many);
                 setSelectChain(chain);
+                setSelectPublic(m_intents->selectAsked().publicKind);
+                setSelectPrivate(m_intents->selectAsked().privateKind);
                 setSelectRequest(request);
             });
     connect(m_intents, &LezIntents::automateRequestChanged, this,
@@ -1250,7 +1254,7 @@ QString LEZWalletBackend::presentSelectRequest(QString request)
     return m_intents->presentSelect(request, networkKey());
 }
 
-// Only accounts the person picked, and only this wallet's public ones; their names are the labels
+// Only accounts the person picked, and only this wallet's own; their names are the labels
 // the wallet shows. What the requester learns is in the receipt (src/accounts_select.h).
 QString LEZWalletBackend::answerSelectRequest(QString request, QString accountIdsJson)
 {
@@ -1260,10 +1264,10 @@ QString LEZWalletBackend::answerSelectRequest(QString request, QString accountId
     QVector<accounts_select::Account> picked;
     for (const QJsonValue& v : doc.array()) {
         const QString id = v.toString().trimmed().toLower();
-        QString name;
-        if (!deposit_target::isHex32(id.toStdString()) || !m_accountModel->publicAccountName(id, &name))
+        const LEZWalletAccountEntry* account = m_accountModel->find(id);
+        if (!account)
             return QStringLiteral("unknown");
-        picked.append({id, name});
+        picked.append({id, account->name, !account->isPublic});
     }
     return m_intents->answerSelect(request, picked);
 }
@@ -1277,8 +1281,8 @@ void LEZWalletBackend::declineSelectRequest(QString request)
 // asked when the list doesn't have it: a wallet just opened is listed a moment later.
 bool LEZWalletBackend::ownsPublicAccount(const QString& accountIdHex)
 {
-    if (m_accountModel->publicAccountName(accountIdHex, nullptr))
-        return true;
+    if (const LEZWalletAccountEntry* account = m_accountModel->find(accountIdHex))
+        return account->isPublic;
     for (const QVariant& v : m_logos->lez_core.list_accounts()) {
         const QVariantMap account = v.toMap();
         if (account.value(QStringLiteral("is_public"), true).toBool()
@@ -1318,9 +1322,8 @@ void LEZWalletBackend::showAutomation()
     QVariantList grants;
     for (const QVariant& v : m_automation->list()) {
         QVariantMap grant = v.toMap();
-        QString name;
-        m_accountModel->publicAccountName(grant.value(QStringLiteral("account")).toString(), &name);
-        grant.insert(QStringLiteral("name"), name);
+        const LEZWalletAccountEntry* account = m_accountModel->find(grant.value(QStringLiteral("account")).toString());
+        grant.insert(QStringLiteral("name"), account ? account->name : QString());
         grants.append(grant);
     }
     setAutomationGrants(grants);
