@@ -70,20 +70,24 @@ void TokenSend::findRecipient(int ticket, const QString& from, const QString& to
             refuse("unreadable");
             return;
         }
-        if (account.definitionUnder(source.program)) {
-            refuse("token");
-            return;
-        }
         const auto holding = account.holdingUnder(source.program);
         if (holding && holding->definition == source.definition) {
             emit recipientFound(ticket, QStringLiteral("ready"), owner);
             return;
         }
-        // Most likely somebody's associated holding of another token, which no key signs for: what
-        // a holding derived from it got could never be spent. The wallet's own accounts have a key.
-        if (holding && !m_accounts->publicAccountIds().contains(owner)) {
-            refuse("other_token");
-            return;
+        // Only an account that somebody holds a key of can spend what its associated holding gets. The
+        // wallet's own do; anyone else's must be on chain, as one that isn't may be a private account,
+        // and be none of the accounts that no key signs for.
+        if (!m_accounts->publicAccountIds().contains(owner)) {
+            const char* problem = read == Read::Missing      ? "unseen"
+                                  : account.isProgram()        ? "program"
+                                  : account.isSomeDefinition() ? "token"
+                                  : account.isSomeHolding()    ? "other_token"
+                                                               : nullptr;
+            if (problem) {
+                refuse(problem);
+                return;
+            }
         }
         findHolding(ticket, source, owner);
     });

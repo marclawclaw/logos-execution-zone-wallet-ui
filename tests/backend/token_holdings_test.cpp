@@ -533,6 +533,33 @@ private slots:
         QCOMPARE(recipient(kOther), QStringLiteral("create"));
     }
 
+    void anAccountTheChainHasNeverSeenIsNotPaid() {
+        hold(ata(kOwner));
+        QCOMPARE(recipient(kOther), QStringLiteral("unseen"));
+        QVERIFY(!lez().accountReads.contains(ata(kOther)));
+    }
+
+    void aHoldingUnderAnyProgramIsNotPaid() {
+        hold(ata(kOwner));
+        lez().accounts[kOther] = account({state(id("d8"), holdingData(id("23")))});
+        QCOMPARE(recipient(kOther), QStringLiteral("other_token"));
+        // The same mint under another program is another token.
+        lez().accounts[kOther] = account({state(id("d8"), holdingData(kMint))});
+        QCOMPARE(recipient(kOther), QStringLiteral("other_token"));
+    }
+
+    void aMintUnderAnyProgramIsNotPaid() {
+        hold(ata(kOwner));
+        lez().accounts[kOther] = account({state(id("d8"), definitionData("x"))});
+        QCOMPARE(recipient(kOther), QStringLiteral("token"));
+    }
+
+    void aProgramIsNotPaid() {
+        hold(ata(kOwner));
+        lez().accounts[kOther] = account({state(id("fe"), "0102")});
+        QCOMPARE(recipient(kOther), QStringLiteral("program"));
+    }
+
     void whoCannotBePaid() {
         hold(ata(kOwner));
         QCOMPARE(recipient(kMint), QStringLiteral("token"));

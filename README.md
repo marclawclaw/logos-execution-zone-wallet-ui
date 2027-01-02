@@ -139,12 +139,14 @@ only the network's, one you typed or one in a listing you agreed to does.
 the sequencer for a private account's holdings would tell it whose they are. A private account's page
 has no token list, and a token can't be sent to one of the wallet's own private accounts.
 
-**Sending** is on Send's public tab: *Asset* appears when the From account holds tokens. What is paid
-is a holding of the token, not an account. So the app looks at the recipient first: an account that is
-a holding of the token is paid itself, any other at its associated holding. Where there is none, the
-app says so, makes one in a transaction of its own, which the sender pays for, waits until it is in a
-block, then sends. An account that is a holding of another token is refused. Fees are paid in the
-native token.
+**Sending** is on Send's public tab: *Asset* appears when the From account holds tokens. What is
+paid is a holding of the token, not an account. So the app looks at the recipient first: an account
+that is a holding of the token is paid itself, any other at its associated holding. An account the
+chain has never seen is refused, unless it is this wallet's own: it may be a private account, whose
+tokens this app could neither show nor send. So are mints, programs and holdings of any other token,
+which no key signs for. Where there is none, the app says so, makes one in a transaction of its own,
+which the sender pays for, waits until it is in a block, then sends. Fees are paid in the native
+token.
 
 `metadata.json`'s `lez_networks` has the ATA program of a network, as `ata_program`. On a network
 without one, *Add token* asks for it, unless a token followed already names one.

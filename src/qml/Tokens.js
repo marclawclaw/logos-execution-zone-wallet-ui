@@ -42,6 +42,8 @@ function recipientProblem(state) {
     switch (state) {
     case "ready": return ""
     case "create": return qsTr("The recipient has no account for this token yet. Check the fee, then send again.")
+    case "unseen": return qsTr("This account hasn't received anything yet, and may be a private one, which can't be paid this way. It has to receive something first.")
+    case "program": return qsTr("That is a program, not an account anyone can spend from.")
     case "other_token": return qsTr("That account holds another token, so it can't get this one.")
     case "token": return qsTr("That is a token's id, not an account.")
     case "private": return qsTr("That is one of your private accounts. Only public accounts can get tokens.")

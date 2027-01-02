@@ -33,6 +33,9 @@ struct Holding {
 std::optional<Definition> decodeDefinition(const QByteArray& state);
 std::optional<Holding> decodeHolding(const QByteArray& state);
 
+// LEZ's program loader: an account with a state under it is a deployed program.
+inline const QString PROGRAM_LOADER = QStringLiteral("fe").repeated(32);
+
 // An account as lez_core's get_account_public returns it. `found` is false for "", which is its
 // answer both for an account that isn't on chain and for a read that failed.
 struct ActorState {
@@ -45,6 +48,10 @@ struct Account {
 
     std::optional<Definition> definitionUnder(const QString& program) const;
     std::optional<Holding> holdingUnder(const QString& program) const;
+    // Under any program, whether or not it is a token program the wallet knows.
+    bool isProgram() const;
+    bool isSomeDefinition() const;
+    bool isSomeHolding() const;
 };
 Account readAccount(const QString& json);
 

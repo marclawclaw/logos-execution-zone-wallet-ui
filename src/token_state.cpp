@@ -1,5 +1,7 @@
 #include "token_state.h"
 
+#include <algorithm>
+
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -140,6 +142,18 @@ std::optional<Holding> Account::holdingUnder(const QString& program) const {
         if (s.program == program)
             return decodeHolding(s.data);
     return std::nullopt;
+}
+
+bool Account::isProgram() const {
+    return std::any_of(states.cbegin(), states.cend(), [](const ActorState& s) { return s.program == PROGRAM_LOADER; });
+}
+
+bool Account::isSomeDefinition() const {
+    return std::any_of(states.cbegin(), states.cend(), [](const ActorState& s) { return decodeDefinition(s.data).has_value(); });
+}
+
+bool Account::isSomeHolding() const {
+    return std::any_of(states.cbegin(), states.cend(), [](const ActorState& s) { return decodeHolding(s.data).has_value(); });
 }
 
 Account readAccount(const QString& json) {
