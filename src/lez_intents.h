@@ -58,11 +58,11 @@ public:
     // "replaced" when it isn't the one waiting (or is past its expiresAt, answered cancelled),
     // "chain" when the wallet's network isn't the chain it names (answered failed, nothing shown).
     QString presentSelect(const QString& request, const QString& networkKey);
+    // The one waiting, its kinds included.
+    const accounts_select::Request& selectAsked() const { return m_selectAsked; }
     // The person picked `picked` for `request`: "" when the receipt went out, "replaced" when it
     // isn't the one waiting, "expired" when its expiresAt passed (answered cancelled), "invalid"
     // when the picks break its count (it still waits).
-    // The one waiting, its kinds included.
-    const accounts_select::Request& selectAsked() const { return m_selectAsked; }
     QString answerSelect(const QString& request, const QVector<accounts_select::Account>& picked);
     void declineSelect(const QString& request);
 
