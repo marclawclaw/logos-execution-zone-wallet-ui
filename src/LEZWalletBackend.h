@@ -15,6 +15,8 @@
 #include "LEZWalletAccountModel.h"
 #include "network_presets.h"
 #include "lez_intents.h"
+#include "token_book.h"
+#include "token_holdings.h"
 
 class LogosAPI;
 struct LogosModules;
@@ -74,6 +76,7 @@ public slots:
     void copyToClipboard(QString text) override;
     bool checkLabelAvailable(QString label) override;
     QString addLabel(QString label, QString accountIdHex, bool isPublic) override;
+    void addToken(int ticket, QString mint, QString holdingProgram) override;
 
     // Explorer tab: forwarded to m_explorer, answered by its signals.
     void explorerApplyConfigJson(QString json) override;
@@ -148,6 +151,10 @@ private:
     LEZWalletAccountModel* m_accountModel;
     LEZAccountFilterModel* m_filteredAccountModel;
     LEZAccountFilterModel* m_privateAccountModel;
+
+    // The tokens under each public account (the model's `tokens` role).
+    TokenBook m_tokenBook;
+    TokenHoldings* m_tokens = nullptr;
 
     // modules() and its LogosAPI, once the context is ready. The raw calls
     // (unbounded proofs) go through that same LogosAPI.

@@ -77,6 +77,11 @@ public:
     // Every lookup the query could be, in parallel, answered once: searchAnswered.
     void search(int ticket, const QString& query);
 
+    // Whether the source follows the chain's tip: what a read finds is then what there is.
+    bool upToDate() const;
+    // An account's (Base58) newest transactions, newest first; none when the source can't be read.
+    void readNewestTxs(const QString& accountId, std::function<void(const QVariantList&)> done);
+
     QVariantList recentBlocks() const { return m_recentBlocks; }
     qlonglong chainHeight() const { return m_chainHeight; }
     QVariantMap syncStatus() const { return m_syncStatus; }
@@ -129,7 +134,6 @@ private:
     void readTransaction(const QString& hash, JsonDone done);
     void readAccount(const QString& accountId, JsonDone done);
     void readTxsByAccount(const QString& accountId, quint64 offset, quint64 limit, JsonDone done);
-    void readNewestTxs(const QString& accountId, std::function<void(const QVariantList&)> done);
     void answerLater(JsonDone done);
     // A read from the follower: `ask` once the node has been checked and the follower may be
     // asked, else `done` gets nothing.

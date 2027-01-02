@@ -149,6 +149,11 @@ public:
     QStringList holdCalls;
     QList<std::function<void()>> held;
     std::string stopCallError; // stop_sequencer's call fails (no answer from lez_core)
+    // get_account_public: the chain's accounts by hex id ("" for the others), every id asked
+    // about, and whether the calls themselves fail.
+    QHash<QString, QString> accounts;
+    QStringList accountReads;
+    std::string accountCallError;
     void release() {
         const auto h = held;
         held.clear();
@@ -195,6 +200,14 @@ public:
     void getAccountAsync(const QString &, std::function<void(QString)> cb) { answer("getAccount", cb, QString()); }
     void getTransactionsByAccountAsync(const QString &, const QString &, const QString &, std::function<void(QString)> cb) {
         answer("getTransactionsByAccount", cb, QString());
+    }
+
+    void get_account_publicAsyncResult(const QString &id, std::function<void(logos::AsyncResult<QString>)> cb, Timeout = Timeout()) {
+        accountReads << id;
+        logos::AsyncResult<QString> res;
+        res.error.code = accountCallError;
+        if (res.ok()) res.value = accounts.value(id);
+        answer("get_account_public", cb, res);
     }
 
 private:

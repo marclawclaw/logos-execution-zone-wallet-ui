@@ -1,0 +1,109 @@
+#include "token_book.h"
+
+#include <algorithm>
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSettings>
+#include <QUrl>
+
+#include "deposit_target.h"
+#include "token_state.h"
+
+namespace {
+const char TOKENS_GROUP[] = "tokens";
+
+QString settingsKey(const QString& sequencer) { return QString::fromLatin1(QUrl::toPercentEncoding(sequencer)); }
+}  // namespace
+
+TokenBook::TokenBook(const QString& organization, const QString& application)
+    : m_organization(organization), m_application(application) {}
+
+void TokenBook::setNetwork(const QString& sequencer) {
+    if (sequencer == m_network)
+        return;
+    m_network = sequencer;
+    m_tokens.clear();
+    if (sequencer.isEmpty())
+        return;
+    QSettings s(m_organization, m_application);
+    s.beginGroup(QLatin1String(TOKENS_GROUP));
+    for (const QJsonValue& entry : QJsonDocument::fromJson(s.value(settingsKey(sequencer)).toByteArray()).array()) {
+        const Token token = fromJson(entry.toObject());
+        if (valid(token) && !has(token) && !(token.listed() && listing(token.program, token.definition)))
+            m_tokens.append(token);
+    }
+}
+
+bool TokenBook::has(const Token& token) const {
+    return std::any_of(m_tokens.cbegin(), m_tokens.cend(), [&](const Token& t) { return t.sameAs(token); });
+}
+
+const TokenBook::Token* TokenBook::listing(const QString& program, const QString& definition) const {
+    const auto it = std::find_if(m_tokens.cbegin(), m_tokens.cend(),
+                                 [&](const Token& t) { return t.listed() && t.isToken(program, definition); });
+    return it == m_tokens.cend() ? nullptr : &*it;
+}
+
+QString TokenBook::holdingProgramFor(const QString& program) const {
+    for (const Token& t : m_tokens)
+        if (t.program == program)
+            return t.holdingProgram;
+    return m_tokens.isEmpty() ? QString() : m_tokens.first().holdingProgram;
+}
+
+bool TokenBook::follow(const QString& definition, const QString& program, const QString& holdingProgram) {
+    const Token token{definition, program, holdingProgram, {}, -1, {}};
+    if (m_network.isEmpty() || !valid(token) || has(token))
+        return false;
+    m_tokens.append(token);
+    save();
+    return true;
+}
+
+bool TokenBook::list(const Token& token) {
+    if (m_network.isEmpty() || !token.listed() || !valid(token))
+        return false;
+    for (Token& t : m_tokens)
+        if (t.isToken(token.program, token.definition))
+            t = Token{t.definition, t.program, t.holdingProgram, {}, -1, {}};
+    m_tokens.removeIf([&](const Token& t) { return t.sameAs(token); });
+    m_tokens.append(token);
+    save();
+    return true;
+}
+
+bool TokenBook::valid(const Token& t) {
+    for (const QString& id : {t.definition, t.program, t.holdingProgram})
+        if (id != id.toLower() || !deposit_target::isHex32(id.toStdString()))
+            return false;
+    return t.listed() ? token_state::validSymbol(t.symbol) && token_state::validDecimals(t.decimals)
+                      : t.symbol.isEmpty() && t.decimals == -1;
+}
+
+QJsonObject TokenBook::toJson(const Token& t) {
+    QJsonObject o{{QStringLiteral("definition"), t.definition},
+                  {QStringLiteral("program"), t.program},
+                  {QStringLiteral("holdingProgram"), t.holdingProgram}};
+    if (t.listed()) {
+        o.insert(QStringLiteral("symbol"), t.symbol);
+        o.insert(QStringLiteral("decimals"), t.decimals);
+        o.insert(QStringLiteral("addedBy"), t.addedBy);
+    }
+    return o;
+}
+
+TokenBook::Token TokenBook::fromJson(const QJsonObject& o) {
+    return {o.value(QStringLiteral("definition")).toString(), o.value(QStringLiteral("program")).toString(),
+            o.value(QStringLiteral("holdingProgram")).toString(), o.value(QStringLiteral("symbol")).toString(),
+            o.value(QStringLiteral("decimals")).toInt(-1), o.value(QStringLiteral("addedBy")).toString()};
+}
+
+void TokenBook::save() const {
+    QJsonArray entries;
+    for (const Token& t : m_tokens)
+        entries.append(toJson(t));
+    QSettings s(m_organization, m_application);
+    s.beginGroup(QLatin1String(TOKENS_GROUP));
+    s.setValue(settingsKey(m_network), QJsonDocument(entries).toJson(QJsonDocument::Compact));
+}

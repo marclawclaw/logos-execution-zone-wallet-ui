@@ -26,6 +26,10 @@ logos_module(
         src/accounts_select.cpp
         src/token_state.h
         src/token_state.cpp
+        src/token_book.h
+        src/token_book.cpp
+        src/token_holdings.h
+        src/token_holdings.cpp
         src/deposit_requests.h
         src/deposit_requests.cpp
         src/deposit_target.h

@@ -73,6 +73,17 @@ class LEZWalletBackend
     SLOT(bool checkLabelAvailable(QString label))
     SLOT(QString addLabel(QString label, QString accountIdHex, bool isPublic))
 
+    // ---- Tokens: what each public account holds besides the native one is the account model's
+    // `tokens` role (TokenHoldings), read on the balances' cadence ----
+    // Look for a token by its mint id (Base58 or hex) under every public account from now on.
+    // `holdingProgram`: the program that keeps people's holdings of it, "" for the network's own.
+    // Answered by tokenAdded(ticket, code). code: "" added; "known" it was there already;
+    // "bad_mint" and "bad_program" not an id; "missing" no such account, or the sequencer didn't
+    // answer; "not_token" the account isn't a mint; "need_program" no holding program is known for
+    // this network, so it has to be given.
+    SLOT(void addToken(int ticket, QString mint, QString holdingProgram))
+    SIGNAL(tokenAdded(int ticket, QString code))
+
     // ---- Explorer (the LEZ app's Explorer tab; logic in explorer/ExplorerService) ----
     // Nothing here waits: a read is a void slot, answered later by a signal or a PROP.
     //

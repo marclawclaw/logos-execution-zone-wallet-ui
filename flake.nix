@@ -123,7 +123,7 @@
           doCheck = true;
           checkPhase = ''
             export QT_QPA_PLATFORM=offscreen
-            for t in backend_test accounts_select_test token_state_test explorer_service_test; do ./$t || exit 1; done
+            for t in backend_test accounts_select_test token_state_test token_holdings_test explorer_service_test; do ./$t || exit 1; done
           '';
           installPhase = "touch $out";
         };

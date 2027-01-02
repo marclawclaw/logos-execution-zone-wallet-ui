@@ -177,7 +177,8 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     : LEZWalletBackendSimpleSource(parent),
       m_accountModel(new LEZWalletAccountModel(this)),
       m_filteredAccountModel(new LEZAccountFilterModel(this)),
-      m_privateAccountModel(new LEZAccountFilterModel(this))
+      m_privateAccountModel(new LEZAccountFilterModel(this)),
+      m_tokenBook(QLatin1String(SETTINGS_ORG), QLatin1String(SETTINGS_APP))
 {
     // Feed the transfer/withdraw "from"/"to" account-picker combo boxes.
     m_filteredAccountModel->setSourceModel(m_accountModel);
@@ -223,6 +224,15 @@ LEZWalletBackend::LEZWalletBackend(QObject* parent)
     connect(m_explorer, &ExplorerService::settingsAnswered, this, &LEZWalletBackend::explorerSettingsAnswered);
     forwardExplorerState();
 
+    m_tokens = new TokenHoldings(
+        m_accountModel, &m_tokenBook,
+        {[this] { return m_explorer->upToDate(); },
+         [this](const QString& account, std::function<void(const QVariantList&)> done) {
+             m_explorer->readNewestTxs(account, std::move(done));
+         }},
+        this);
+    connect(m_tokens, &TokenHoldings::added, this, &LEZWalletBackend::tokenAdded);
+
     // Intents through intents_module: the view shows the deposit request waiting and what an
     // ask came to.
     m_intents = new LezIntents(this);
@@ -266,6 +276,7 @@ void LEZWalletBackend::onContextReady()
 {
     m_logos = &modules();
     m_logosAPI = modules().api;
+    m_tokens->attach(m_logos);
     loadNetworkPresets();
     m_explorer->attach(m_logos, QString::fromStdString(instancePersistencePath()), m_presets.testnet.channelId);
     forwardExplorerState();
@@ -445,6 +456,7 @@ void LEZWalletBackend::finishOpeningWallet()
         if (m_unloading)
             return;
         m_accountModel->replaceFromVariantList(buildEnrichedAccountList());
+        m_tokens->discover();
         fetchAndUpdateBlockHeights();
         startChunkedSync();
     });
@@ -453,6 +465,7 @@ void LEZWalletBackend::finishOpeningWallet()
 void LEZWalletBackend::refreshAccounts()
 {
     m_accountModel->replaceFromVariantList(buildEnrichedAccountList());
+    m_tokens->discover();
     fetchAndUpdateBlockHeights();
     if (!m_syncing)
         startChunkedSync();
@@ -520,6 +533,7 @@ void LEZWalletBackend::updateBalances()
 {
     if (!m_accountModel || m_unloading) return;
     bool anyFailed = false;
+    bool sequencerAnswered = false;
     for (int i = 0; i < m_accountModel->count(); ++i) {
         const QModelIndex idx = m_accountModel->index(i, 0);
         const QString addr = m_accountModel->data(idx, LEZWalletAccountModel::AccountIdRole).toString();
@@ -529,7 +543,10 @@ void LEZWalletBackend::updateBalances()
             m_accountModel->setBalanceByAccountId(addr, bal);
         else
             anyFailed = true;
+        sequencerAnswered = sequencerAnswered || (isPub && !bal.isEmpty());
     }
+    if (sequencerAnswered)
+        m_tokens->read();
     // A failed read is tried again in 3 s, by one timer: the 15 s poll calls this too, so a
     // retry per call would start a new endless chain on every tick while the sequencer is
     // down. Restarting the one timer keeps a single retry pending.
@@ -591,6 +608,10 @@ void LEZWalletBackend::refreshSequencerAddr()
         setNetworkKey(key);
     if (depositChannelId() != channel)
         setDepositChannelId(channel);
+
+    m_tokens->setNetwork(a, key == QLatin1String("testnet")  ? m_presets.testnet.ataProgram
+                            : key == QLatin1String("devnet") ? m_presets.devnet.ataProgram
+                                                             : QString());
 
     // The Explorer reads the open wallet's network, and the next launch starts there too.
     if (!a.isEmpty()) {
@@ -1108,6 +1129,11 @@ void LEZWalletBackend::lookForDefaultWallet()
     setIsStartupResolved(true);
 }
 
+void LEZWalletBackend::addToken(int ticket, QString mint, QString holdingProgram)
+{
+    m_tokens->add(ticket, mint, holdingProgram);
+}
+
 // ---- Explorer tab ----------------------------------------------------------
 
 void LEZWalletBackend::forwardExplorerState()
@@ -1252,6 +1278,7 @@ LogosShutdown LEZWalletBackend::aboutToUnload()
         m_pollTimer->stop();
     if (m_balanceRetry)
         m_balanceRetry->stop();
+    m_tokens->stop();
     saveWallet();
     if (m_logos && !m_explorerShutDown) {
         m_explorerShutDown = true;
