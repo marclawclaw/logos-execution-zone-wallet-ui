@@ -7,6 +7,7 @@ import Logos.Controls
 import Logos.Layouts
 import Logos.Icons
 import "../AccountOrder.js" as AccountOrder
+import "../Automation.js" as Automation
 import "../Base58.js" as Base58
 import "../Format.js" as Format
 import "../Units.js" as Units
@@ -24,6 +25,8 @@ Rectangle {
     property string balance: ""
     property bool isPublic: true
     property string keysJson: ""
+    // The grants that let a module sign with it by itself.
+    property var hotGrants: []
     signal labelRequested(string accountId, bool isPublic)
     signal viewInExplorerRequested(string accountIdBase58)
     // A click on the row itself (not on one of its buttons): open the account's page.
@@ -183,6 +186,27 @@ Rectangle {
                         visible: viewInExplorerButton.hovered
                         delay: 400
                     }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                visible: root.hotGrants.length > 0
+                spacing: Theme.spacing.small
+                LogosBadge {
+                    objectName: "lezAccountHot"
+                    Layout.alignment: Qt.AlignTop
+                    text: qsTr("Hot")
+                    color: Theme.palette.warning
+                }
+                LogosText {
+                    objectName: "lezAccountHotBy"
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    wrapMode: Text.Wrap
+                    text: Automation.summary(root.hotGrants)
+                    textFormat: Text.PlainText
+                    font.pixelSize: Theme.typography.secondaryText
                 }
             }
 

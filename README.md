@@ -157,6 +157,28 @@ Never how many accounts there are.
   seed, which this app doesn't hold. `kinds: ["private"]` alone is `failed`; with `"public"`
   too, the public ones are offered.
 
+**Provides `lez.accounts.automate`.** Another app asks the person to let a module sign some
+steps of one program with one public account, by itself: `{purpose, module, account (64 lowercase
+hex), program (64 lowercase hex), instructions: [1 to 16 names]}`, nothing missing and nothing more.
+It waits like the others, and the person sees *Let <module> sign by itself?*: who asks, the
+account and its balance, the steps, the purpose as the requester's words, and how long (90
+days, or no end date). On *Allow* the app calls `lez_automation_grant(json)` on that module, with
+`{id, account, program, instructions, grantedAt, expiresAt}`, and answers `{state: "granted", id,
+module, account, expiresAt (unix seconds, or null)}` once the module returned `{"ok":true}`.
+
+- `bad_request` for what isn't exactly that; `failed` when the account isn't a public one of this
+  wallet, and when the module refuses or doesn't answer within 10 seconds; `cancelled` as for
+  `lez.accounts.select`;
+- **the wallet does not enforce a grant.** `lez_core` checks no caller, so the module keeps to the
+  grant itself, and the sheet says so. The account reads *Hot* while a grant is live;
+- Settings lists the grants with *Revoke*. A revoke (`lez_automation_revoke(id)`), and a grant the
+  module didn't take, are sent again every 30 seconds while the app is open, and after a restart, until
+  the module returns `{"ok":true}`; until then the grant reads *not confirmed yet*. When a renewal gets
+  no answer, the grant before it is taken back too, as the module may have replaced it;
+- a grant ends at `expiresAt`. The Accounts tab says so from 14 days before, and after;
+- the record is `automation.json` in the app's own data folder. One that can't be read is kept
+  beside it as `automation.json.unreadable`, and the app says so until that file is deleted.
+
 **Asks**, each from the person's click:
 
 - `blockchain.bridge` (Bridge → L1 → LEZ): the same object as above, as params, with the

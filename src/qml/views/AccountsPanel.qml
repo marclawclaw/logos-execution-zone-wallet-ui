@@ -6,6 +6,7 @@ import Logos.Theme
 import Logos.Controls
 import "../controls"
 import "../AccountOrder.js" as AccountOrder
+import "../Automation.js" as Automation
 
 // The Balance tab: a section for public accounts and one for private ones, each a title, what
 // it is for and an add button, then a row per account as the Keycard and Signer apps show one
@@ -28,6 +29,9 @@ Item {
     property int currentBlockHeight: 0
     // Why the wallet isn't keeping up, in words; "" when it is.
     property string syncProblem: ""
+    // What the person let sign by itself, and what is wrong with the record of it ("" for nothing).
+    property var automationGrants: []
+    property string automationProblem: ""
 
     // A few blocks behind is normal between polls (every 15 s): only a real catch-up shows.
     readonly property bool syncing: currentBlockHeight > 0 && currentBlockHeight - lastSyncedBlock > 10
@@ -40,6 +44,7 @@ Item {
     signal labelRequested(string accountId, bool isPublic)
     signal viewAccountInExplorerRequested(string accountIdBase58)
     signal accountOpened(string accountId)
+    signal dismissAutomationRequested(string id)
 
     // An account's row, shown or filtered out, so its page can follow its name and balance live.
     // Rows are rebuilt when the account list changes (a new or renamed account): a binding
@@ -141,6 +146,7 @@ Item {
                 balance: model.balance ?? ""
                 isPublic: model.isPublic ?? card.isPublic
                 keysJson: model.keysJson ?? ""
+                hotGrants: Automation.hot(root.automationGrants, accountId)
                 onLabelRequested: (id, pub) => root.labelRequested(id, pub)
                 onViewInExplorerRequested: (id) => root.viewAccountInExplorerRequested(id)
                 onOpened: root.accountOpened(accountId)
@@ -170,6 +176,33 @@ Item {
                 severity: LogosNotice.Warning
                 message: root.syncProblem
                 shown: message.length > 0
+            }
+
+            LogosNotice {
+                objectName: "lezAutomationProblem"
+                Layout.fillWidth: true
+                severity: LogosNotice.Warning
+                message: root.automationProblem
+                shown: message.length > 0
+            }
+
+            // Automatic signing that ends soon, or has: whoever relies on it has to ask again.
+            Repeater {
+                model: root.automationGrants.filter(g => g.endsSoon || g.state === "ended")
+                LogosNotice {
+                    required property var modelData
+                    objectName: "lezAutomationEnd"
+                    Layout.fillWidth: true
+                    severity: LogosNotice.Warning
+                    title: (modelData.state === "ended" ? qsTr("%1 no longer signs with %2 by itself")
+                                                        : qsTr("%1 soon stops signing with %2 by itself"))
+                           .arg(modelData.module).arg(Automation.accountOf(modelData))
+                    message: (modelData.state === "ended" ? qsTr("It ended on %1. To renew it, ask again from %2.")
+                                                          : qsTr("It ends on %1. To renew it, ask again from %2."))
+                             .arg(Automation.dateOf(modelData.expiresAt)).arg(modelData.requester)
+                    closable: modelData.state === "ended"
+                    onDismissed: root.dismissAutomationRequested(modelData.id)
+                }
             }
 
             // A strip, as the Keycard card shows a connection: only while the wallet scans,

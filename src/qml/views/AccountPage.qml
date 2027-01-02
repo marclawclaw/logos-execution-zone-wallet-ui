@@ -8,6 +8,7 @@ import Logos.Icons
 import Logos.Layouts
 
 import "../controls"
+import "../Automation.js" as Automation
 import "../Format.js" as Format
 import "../Units.js" as Units
 
@@ -170,6 +171,16 @@ Item {
                     color: Theme.palette.textTertiary
                     font.pixelSize: Theme.typography.secondaryText
                 }
+            }
+
+            LogosNotice {
+                objectName: "lezAccountPageHot"
+                Layout.fillWidth: true
+                readonly property var grants: root.row ? root.row.hotGrants : []
+                shown: grants.length > 0
+                severity: LogosNotice.Warning
+                title: qsTr("Hot: a module signs with this account by itself")
+                message: qsTr("%1. Revoke it in Settings.").arg(Automation.summary(grants))
             }
 
             // Receive, public: the address is what gets paid, so it is the code, in full and to copy.

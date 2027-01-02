@@ -136,7 +136,15 @@ Rectangle {
         // The app itself is on screen: the wallet is open and its recovery phrase, if it was
         // just made, has been acknowledged. Until then the way in stays full screen.
         readonly property bool appShown: currentComponent === mainView
-        onAppShownChanged: { depositPrompt.sync(); selectPrompt.sync() }
+        onAppShownChanged: d.syncPrompts()
+        // Another app's request is on screen: one at a time, whichever intent it is of.
+        readonly property bool requestShown: receiveDepositDialog.visible || selectAccountDialog.visible
+                                             || automateAccountDialog.visible
+        function syncPrompts() {
+            depositPrompt.sync()
+            selectPrompt.sync()
+            automatePrompt.sync()
+        }
 
         function updateStack(walletOpen) {
             const target = !isStartupResolved ? loadingView
@@ -169,8 +177,7 @@ Rectangle {
     // A notice raised at startup (saved files gone, a wallet that can't be read) can come before
     // the view is connected: show what the backend holds once it is ready.
     onReadyChanged: {
-        depositPrompt.sync()
-        selectPrompt.sync()
+        d.syncPrompts()
         if (!ready) return
         asks.attach(root.backend.askOutcomes)
         d.updateStack(d.isWalletOpen)
@@ -487,7 +494,7 @@ Rectangle {
                 return
             }
             // Closing: shown once it has closed (onClosed), after its decline went out.
-            if (receiveDepositDialog.visible || selectAccountDialog.visible || !root.ready || !d.appShown
+            if (d.requestShown || !root.ready || !d.appShown
                     || presenting === request)
                 return
             // The network has no deposit channel: the backend refuses rather than answer without
@@ -505,7 +512,7 @@ Rectangle {
                                          .arg(root.networkNameOf(root.networkKey) || qsTr("this network")))
                         return
                     }
-                    if (why !== "" || req !== request || receiveDepositDialog.visible || selectAccountDialog.visible)
+                    if (why !== "" || req !== request || d.requestShown)
                         return
                     shown = req
                     receiveDepositDialog.requesterName = asker
@@ -579,7 +586,7 @@ Rectangle {
                 return
             }
             // Closing: shown once it has closed (onClosed), after its decline went out.
-            if (selectAccountDialog.visible || receiveDepositDialog.visible || !root.ready || !d.appShown
+            if (d.requestShown || !root.ready || !d.appShown
                     || presenting === request)
                 return
             const req = request
@@ -597,7 +604,7 @@ Rectangle {
                                          .arg(root.networkNameOf(root.networkKey) || qsTr("this one")))
                         return
                     }
-                    if (why !== "" || req !== request || selectAccountDialog.visible || receiveDepositDialog.visible)
+                    if (why !== "" || req !== request || d.requestShown)
                         return
                     shown = req
                     selectAccountDialog.requesterName = asker
@@ -632,10 +639,98 @@ Rectangle {
         }
     }
 
+    // Another app asks the person to let a module sign with one of their accounts by itself
+    // (lez.accounts.automate). As above, but a newer request never takes the sheet over: it is closed, and
+    // the newer one opens its own, so that Allow answers what the person read.
+    QtObject {
+        id: automatePrompt
+
+        objectName: "automatePrompt"
+
+        readonly property string request: root.backend ? root.backend.automateRequest : ""
+        // The request the sheet answers.
+        property string shown: ""
+        // The request the backend is asked about before the sheet opens for it.
+        property string presenting: ""
+
+        onRequestChanged: sync()
+
+        function sync() {
+            if (automateAccountDialog.visible) {
+                // Allowed: it stays until the module answered, and then closes.
+                if (!automateAccountDialog.closing && !(automateAccountDialog.busy && root.ready) && shown !== request)
+                    automateAccountDialog.finish()
+                return
+            }
+            if (request.length === 0 || d.requestShown || !root.ready || !d.appShown || presenting === request)
+                return
+            const req = request
+            const asker = root.backend.automateRequester
+            const asked = root.backend.automateAsked
+            presenting = req
+            logos.watch(root.backend.presentAutomateRequest(req),
+                function (why) {
+                    if (presenting === req) presenting = ""
+                    if (why === "account") {
+                        d.showNotice(LogosNotice.Warning,
+                                     qsTr("%1 asked to sign with an account this wallet doesn't have, so it was refused.")
+                                         .arg(asker.length > 0 ? asker : qsTr("An app")))
+                        return
+                    }
+                    if (why !== "" || req !== request || d.requestShown)
+                        return
+                    shown = req
+                    automateAccountDialog.requesterName = asker
+                    automateAccountDialog.asked = asked
+                    automateAccountDialog.open()
+                },
+                function (err) {
+                    if (presenting === req) presenting = ""
+                    console.warn("presentAutomateRequest failed:", err)
+                })
+        }
+
+        function allow(expiresAt) {
+            const req = shown
+            logos.watch(root.backend.allowAutomateRequest(req, expiresAt),
+                function (why) {
+                    if (req !== shown || why === "") return     // on its way: answered() ends it
+                    automateAccountDialog.fail(why === "expiry" ? qsTr("That end has passed. Decline, and ask again.")
+                                             : why === "unsaved" ? qsTr("This couldn't be saved on this computer, so nothing was allowed.")
+                                             : qsTr("This request is over. Ask again from %1.").arg(automateAccountDialog.appName))
+                    sync()
+                },
+                function (err) { if (req === shown) automateAccountDialog.fail(qsTr("Error: %1").arg(err)) })
+        }
+
+        // The module answered, or didn't in time.
+        function answered(req, outcome) {
+            if (req === shown && automateAccountDialog.busy)
+                automateAccountDialog.finish()
+            if (outcome === "refused")
+                d.showNotice(LogosNotice.Error, qsTr("%1 refused this, so it may not sign by itself.")
+                                                    .arg(automateAccountDialog.moduleName))
+            else if (outcome === "no_reply")
+                d.showNotice(LogosNotice.Error, qsTr("%1 didn't answer, so it may not sign by itself. Settings shows it until it confirms that.")
+                                                    .arg(automateAccountDialog.moduleName))
+        }
+
+        function decline() {
+            if (shown.length > 0 && root.backend)
+                root.backend.declineAutomateRequest(shown)
+        }
+    }
+
+    Connections {
+        target: root.backend
+        ignoreUnknownSignals: true
+        function onAutomateAnswered(request, outcome) { automatePrompt.answered(request, outcome) }
+    }
+
     // A request waiting for the wallet to open is shown once it is.
     Connections {
         target: d
-        function onIsWalletOpenChanged() { depositPrompt.sync(); selectPrompt.sync() }
+        function onIsWalletOpenChanged() { d.syncPrompts() }
     }
 
     ReceiveDepositDialog {
@@ -644,7 +739,7 @@ Rectangle {
         onAccountChosen: (accountIdHex) => depositPrompt.answer(accountIdHex)
         onDeclined: depositPrompt.decline()
         // A request that came while it closed.
-        onClosed: { depositPrompt.sync(); selectPrompt.sync() }
+        onClosed: d.syncPrompts()
     }
 
     SelectAccountDialog {
@@ -653,7 +748,16 @@ Rectangle {
         onAccountsChosen: (accountIdsJson) => selectPrompt.answer(accountIdsJson)
         onDeclined: selectPrompt.decline()
         // A request that came while it closed.
-        onClosed: { depositPrompt.sync(); selectPrompt.sync() }
+        onClosed: d.syncPrompts()
+    }
+
+    AutomateAccountDialog {
+        id: automateAccountDialog
+        publicAccountModel: root.publicAccountModel
+        onAllowed: (expiresAt) => automatePrompt.allow(expiresAt)
+        onDeclined: automatePrompt.decline()
+        // A request that came while it closed.
+        onClosed: d.syncPrompts()
     }
 
     SetLabelDialog {
@@ -1264,6 +1368,10 @@ Rectangle {
                 explorerSettingsReply: explorerStore.settingsReply
                 onExplorerSaveRequested: (json) => explorerStore.saveSettings(json)
                 onExplorerResetCacheRequested: explorerStore.resetCache()
+                automationGrants: root.backend ? root.backend.automationGrants : []
+                automationProblem: root.backend ? root.backend.automationProblem : ""
+                onRevokeAutomationRequested: (id) => { if (root.backend) root.backend.revokeAutomation(id) }
+                onDismissAutomationRequested: (id) => { if (root.backend) root.backend.dismissAutomation(id) }
                 bridgeInNote: bridgeIn.note
                 bridgeInNoteIsError: bridgeIn.noteIsError
                 onAccountInfoWanted: (accountIdHex) => accountInfoStore.want(accountIdHex)
