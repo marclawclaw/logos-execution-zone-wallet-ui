@@ -71,6 +71,10 @@ public:
     // Whether `holdingProgram` is one of those, and not only found on chain.
     bool trusts(const QString& program, const QString& holdingProgram) const;
 
+    // What the person is asked before `token`, called `name` on the chain, is listed: as
+    // LEZWalletBackend.rep's tokenOffered, without the request.
+    QVariantMap offer(const TokenBook::Token& token, const QString& name) const;
+
     // The name of the token `definition` under `program`; null when there is no such token, or it
     // couldn't be read.
     void readName(const QString& program, const QString& definition, std::function<void(const QString* name)> done);

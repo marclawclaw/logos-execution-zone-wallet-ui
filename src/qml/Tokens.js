@@ -20,6 +20,21 @@ function standing(token) {
     return isListed(token) ? qsTr("Listed by %1").arg(token.addedBy) : qsTr("Unverified")
 }
 
+// What tells it from another token with the same id, where its programs aren't shown: any program can
+// have a token of that id. "" for the only listed one. `twins` is every other the wallet follows.
+function whereKept(token) {
+    const twins = (token && token.twins) || []
+    const listed = isListed(token)
+    if (!token || (listed && !twins.some(isListed))) return ""
+    const parts = []
+    if (!listed || twins.some(t => t.programAddress !== token.programAddress))
+        parts.push(qsTr("program %1").arg(Format.shortenMiddle(token.programAddress)))
+    if (twins.some(t => t.programAddress === token.programAddress))
+        parts.push(token.holdingProgramAddress
+                   ? qsTr("kept by %1").arg(Format.shortenMiddle(token.holdingProgramAddress)) : qsTr("in the account itself"))
+    return parts.join("  ·  ")
+}
+
 // What its amounts are typed and read in: its own decimals, or whole base units.
 function decimals(token) {
     return isListed(token) ? token.decimals : 0

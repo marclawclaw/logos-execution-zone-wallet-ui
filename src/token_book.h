@@ -44,6 +44,8 @@ public:
     // The holding program that the person typed or approved for a token of `program`; "" for none.
     QString holdingProgramFor(const QString& program) const;
     bool trusts(const QString& program, const QString& holdingProgram) const;
+    // The same mint id under another token program or in another holding program's keeping.
+    QVector<Token> others(const Token& token) const;
 
     // Follow a token Typed or Discovered: no symbol, nobody to vouch for it. False when the book has
     // it or an id isn't one; typing one that was only found makes it a typed one.

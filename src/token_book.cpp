@@ -63,6 +63,14 @@ bool TokenBook::trusts(const QString& program, const QString& holdingProgram) co
     });
 }
 
+QVector<TokenBook::Token> TokenBook::others(const Token& token) const {
+    QVector<Token> found;
+    for (const Token& t : m_tokens)
+        if (t.definition == token.definition && !t.sameAs(token))
+            found.append(t);
+    return found;
+}
+
 bool TokenBook::follow(const QString& definition, const QString& program, const QString& holdingProgram, Source source) {
     const Token token{definition, program, holdingProgram, {}, -1, {}, source};
     if (m_network.isEmpty() || !valid(token))

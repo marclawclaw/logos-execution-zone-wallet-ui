@@ -248,6 +248,16 @@ void TokenHoldings::readName(const QString& program, const QString& definition, 
     });
 }
 
+namespace {
+QVariantMap described(const TokenBook::Token& t) {
+    return {{QStringLiteral("programAddress"), explorer::accountHexToBase58(t.program)},
+            {QStringLiteral("holdingProgramAddress"), explorer::accountHexToBase58(t.holdingProgram)},
+            {QStringLiteral("symbol"), t.symbol},
+            {QStringLiteral("decimals"), t.decimals},
+            {QStringLiteral("addedBy"), t.addedBy}};
+}
+}  // namespace
+
 void TokenHoldings::publish(const Reading& r) {
     QVariantList rows;
     for (const Holding& h : r.found) {
@@ -256,6 +266,9 @@ void TokenHoldings::publish(const Reading& r) {
         const TokenBook::Token* listing = m_book->listing(h.program, h.definition);
         if (listing && !h.holdingProgram.isEmpty() && h.holdingProgram != listing->holdingProgram)
             listing = nullptr;
+        QVariantList twins;
+        for (const TokenBook::Token& other : m_book->others({h.definition, h.program, h.holdingProgram}))
+            twins.append(described(other));
         rows.append(QVariantMap{
             {QStringLiteral("key"), h.program + QLatin1Char(':') + h.address},
             {QStringLiteral("definition"), h.definition},
@@ -264,11 +277,14 @@ void TokenHoldings::publish(const Reading& r) {
             {QStringLiteral("program"), h.program},
             {QStringLiteral("programAddress"), explorer::accountHexToBase58(h.program)},
             {QStringLiteral("holdingProgram"), h.holdingProgram},
+            {QStringLiteral("holdingProgramAddress"),
+             h.holdingProgram.isEmpty() ? QString() : explorer::accountHexToBase58(h.holdingProgram)},
             {QStringLiteral("symbol"), listing ? listing->symbol : QString()},
             {QStringLiteral("name"), m_names.value(nameKey(h.program, h.definition))},
             {QStringLiteral("decimals"), listing ? listing->decimals : -1},
             {QStringLiteral("balance"), h.balance},
             {QStringLiteral("addedBy"), listing ? listing->addedBy : QString()},
+            {QStringLiteral("twins"), twins},
         });
     }
     m_accounts->setTokensByAccountId(r.account, rows);
@@ -291,6 +307,20 @@ QString TokenHoldings::holdingProgramFor(const QString& program) const {
 
 bool TokenHoldings::trusts(const QString& program, const QString& holdingProgram) const {
     return !holdingProgram.isEmpty() && (holdingProgram == m_ataProgram || m_book->trusts(program, holdingProgram));
+}
+
+QVariantMap TokenHoldings::offer(const TokenBook::Token& token, const QString& name) const {
+    const TokenBook::Token* listed = m_book->listing(token.program, token.definition);
+    QVariantList others;
+    for (const TokenBook::Token& other : m_book->others(token))
+        if (!listed || !other.sameAs(*listed))
+            others.append(described(other));
+    QVariantMap offered = described(token);
+    offered.insert(QStringLiteral("definitionAddress"), explorer::accountHexToBase58(token.definition));
+    offered.insert(QStringLiteral("name"), name);
+    offered.insert(QStringLiteral("replaces"), listed ? described(*listed) : QVariantMap());
+    offered.insert(QStringLiteral("others"), others);
+    return offered;
 }
 
 void TokenHoldings::add(int ticket, const QString& mint, const QString& holdingProgram) {

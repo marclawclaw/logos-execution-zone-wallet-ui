@@ -483,6 +483,41 @@ private slots:
         QVERIFY(!book->trusts(kToken, kAta));
     }
 
+    // ---- what the person is asked ----
+
+    void anOfferNamesItsProgramsAndTheOtherEntriesOfItsMint() {
+        hold(ata(kOwner));
+        QVERIFY(book->list(listing()));
+        const auto b58 = [](const QString &hex) { return explorer::accountHexToBase58(hex); };
+        TokenBook::Token fake = listing();
+        fake.program = id("d8");
+        QVariantMap offer = tokens->offer(fake, QStringLiteral("zXMR market 1"));
+        QCOMPARE(offer["programAddress"].toString(), b58(id("d8")));
+        QCOMPARE(offer["holdingProgramAddress"].toString(), b58(kAta));
+        QVERIFY(offer["replaces"].toMap().isEmpty());
+        QCOMPARE(offer["others"].toList().size(), 1);
+        QCOMPARE(offer["others"].toList().first().toMap()["programAddress"].toString(), b58(kToken));
+        QCOMPARE(offer["others"].toList().first().toMap()["addedBy"].toString(), QStringLiteral("zXMR"));
+
+        TokenBook::Token moved = listing();
+        moved.holdingProgram = id("b2");
+        offer = tokens->offer(moved, QString());
+        QCOMPARE(offer["replaces"].toMap()["holdingProgramAddress"].toString(), b58(kAta));
+        QCOMPARE(offer["holdingProgramAddress"].toString(), b58(id("b2")));
+        QVERIFY(offer["others"].toList().isEmpty());
+
+        // The row of a held one names them too, whichever accounts hold those.
+        QVERIFY(book->list(fake));
+        readAll();
+        QCOMPARE(row()["holdingProgramAddress"].toString(), b58(kAta));
+        QCOMPARE(row()["twins"].toList().size(), 1);
+        QCOMPARE(row()["twins"].toList().first().toMap()["programAddress"].toString(), b58(id("d8")));
+        QCOMPARE(row()["twins"].toList().first().toMap()["addedBy"].toString(), QStringLiteral("zXMR"));
+
+        QVERIFY(book->follow(kMint, kToken, id("b3"), TokenBook::Source::Discovered));
+        QCOMPARE(tokens->offer(moved, QString())["others"].toList().size(), 2);
+    }
+
     // ---- sent ----
 
     void theRecipientsAssociatedHoldingIsPaid() {

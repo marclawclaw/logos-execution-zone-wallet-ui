@@ -548,7 +548,8 @@ Item {
                 // the same, or the open list would close.
                 readonly property string choices: JSON.stringify(
                     [{ key: "", label: Units.SYMBOL }].concat(d.tokens.map(
-                        t => ({ key: t.key, label: Tokens.title(t) + "  ·  " + Tokens.standing(t) }))))
+                        t => ({ key: t.key, label: [Tokens.title(t), Tokens.whereKept(t), Tokens.standing(t)]
+                                                .filter(part => part.length > 0).join("  ·  ") }))))
                 readonly property string assetKey: d.assetKey
                 function showAsset() { currentIndex = Math.max(0, indexOfValue(assetKey)) }
                 onChoicesChanged: { model = JSON.parse(choices); showAsset() }

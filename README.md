@@ -129,7 +129,8 @@ its token id (*Add token*). The list of tokens is kept per network.
 **No token is ever shown as genuine.** The chain records a token's name, but not its symbol or its
 decimals, and anyone can make a token of any name. A token that another app asked to list, and the
 person agreed to, goes by its symbol, with "Listed by <app>". Any other goes by its token id, in
-base units, marked "Unverified", with the name it gives itself in quotes.
+base units, marked "Unverified", with the name it gives itself in quotes, and its program: any
+program can have a token of the same id. Two listed ones of one id show theirs too.
 
 Tokens found in transactions stop joining the list once it holds 64, as anyone can send any number
 of made-up ones. A holding program that was only found that way never keeps what you send to others:
@@ -202,10 +203,11 @@ Never how many accounts there are.
 the decimals that the chain doesn't record: `{purpose, token: {schema: "lez.token.v1", chain:
 "lez:<network>", definition, program, holdingProgram, symbol, decimals}, expiresAt?}`. The three ids
 are 64 hex digits: the token (its mint), the token program it lives under, and the ATA program that
-keeps people's holdings of it. `symbol` has 1 to 16 printable characters, `decimals` is 0 to 30,
-`expiresAt` is in seconds. It waits like the two above, and the chain is matched as for
-`lez.accounts.select`. The person sees who asks, the symbol, the decimals, the whole token id, the
-name on chain and, when the token is listed already, what this replaces. `ok` is `{state: "done"}`.
+keeps people's holdings of it. `symbol` has 1 to 16 printable characters, doesn't start with a digit
+and isn't the native token's in any case, `decimals` is 0 to 30, `expiresAt` is in seconds. It waits
+like the two above, and the chain is matched as for `lez.accounts.select`. The person sees who asks,
+the symbol, the decimals, the whole token id, both programs, the name on chain and, when the token
+is listed already, what this replaces. `ok` is `{state: "done"}`.
 
 - a token listed already with the same values is answered `ok` without asking;
 - `bad_request` for what doesn't parse; `failed` for a chain that isn't the wallet's network, and

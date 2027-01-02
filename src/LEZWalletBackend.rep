@@ -206,8 +206,11 @@ class LEZWalletBackend
     PROP(QString tokenRequester READONLY)
     PROP(QString tokenPurpose READONLY)
     // What the person is asked about, once the chain has answered that the token is there; {}
-    // until then: { request, definitionAddress, symbol, decimals, name (the chain's), replaces }.
-    // `replaces` is the listing it would take the place of, {symbol, decimals, addedBy}, {} for none.
+    // until then: { request, definitionAddress, programAddress, holdingProgramAddress, symbol,
+    // decimals, addedBy, name (the chain's), replaces, others }. `replaces` is the listing it would
+    // take the place of, {programAddress, holdingProgramAddress, symbol, decimals, addedBy}, {} for
+    // none; `others` has the same of each other entry with this token id, under another token program
+    // or holding program (addedBy "" for one that isn't listed).
     PROP(QVariantMap tokenOffered READONLY)
     // The view is about to show `request`: "" to show it, as tokenOffered has it; "checking" while
     // the chain is asked (ask again when tokenOffered changes; a token that isn't there is answered
