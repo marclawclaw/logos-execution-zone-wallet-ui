@@ -706,6 +706,32 @@ Rectangle {
         }
     }
 
+    AddTokenDialog {
+        id: addTokenDialog
+
+        // An answer to an older try is dropped.
+        property int ticket: 0
+
+        onAddRequested: (mint, holdingProgram) => {
+            if (!root.backend) {
+                addTokenDialog.answered("missing")
+                return
+            }
+            addTokenDialog.ticket += 1
+            root.backend.addToken(addTokenDialog.ticket, mint, holdingProgram)
+        }
+    }
+    Connections {
+        target: root.backend
+        enabled: root.backend !== null
+        function onTokenAdded(ticket, code) {
+            if (!addTokenDialog.busy || ticket !== addTokenDialog.ticket) return
+            addTokenDialog.answered(code)
+            if (code === "")
+                d.showNotice(LogosNotice.Success, qsTr("Token added. It shows under each public account that holds it."))
+        }
+    }
+
     LogosToast {
         id: bottomNotice
         objectName: "lezNotice"
@@ -1314,6 +1340,7 @@ Rectangle {
                     sendFlow.begin(appView, "transferDeshielded", [fromId, toAccountId, amount], true)
                 onBridgeWithdrawRequested: (fromId, bedrockAccountPkHex, amount) =>
                     sendFlow.begin(appView, "bridgeWithdraw", [fromId, bedrockAccountPkHex, amount], false)
+                onAddTokenRequested: addTokenDialog.open()
                 onLabelRequested: (accountId, isPublic) => {
                     setLabelDialog.accountId = accountId
                     setLabelDialog.isPublic = isPublic

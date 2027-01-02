@@ -33,6 +33,7 @@ Item {
     signal accountInfoWanted(string accountIdHex)
     // Open this public account in the Explorer tab.
     signal viewInExplorerRequested(string accountIdBase58)
+    signal addTokenRequested
 
     readonly property bool isPublic: row ? row.isPublic : true
     readonly property string address: row ? row.address : ""
@@ -169,6 +170,50 @@ Item {
                     text: qsTr("A name can't be changed once it is set, yet.")
                     color: Theme.palette.textTertiary
                     font.pixelSize: Theme.typography.secondaryText
+                }
+            }
+
+            // Public accounts only: asking the chain what a private one holds would tell it whose it is.
+            ColumnLayout {
+                objectName: "lezAccountPageTokens"
+                Layout.fillWidth: true
+                Layout.bottomMargin: Theme.spacing.medium
+                visible: root.isPublic
+                spacing: Theme.spacing.small
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.spacing.small
+                    LogosText {
+                        Layout.fillWidth: true
+                        text: qsTr("Tokens")
+                        font.pixelSize: Theme.typography.titleText
+                        font.weight: Theme.typography.weightBold
+                    }
+                    LogosButton {
+                        objectName: "lezAddTokenButton"
+                        compact: true
+                        text: qsTr("Add token")
+                        onClicked: root.addTokenRequested()
+                    }
+                }
+                LogosText {
+                    objectName: "lezNoTokens"
+                    Layout.fillWidth: true
+                    visible: tokenRows.count === 0
+                    wrapMode: Text.WordWrap
+                    text: qsTr("No other tokens found under this account. If you expect one, add it by its token id.")
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
+                }
+                Repeater {
+                    id: tokenRows
+                    model: root.row ? root.row.orderedTokens : []
+                    TokenRow {
+                        required property var modelData
+                        objectName: "lezTokenRow"
+                        Layout.fillWidth: true
+                        token: modelData
+                    }
                 }
             }
 
