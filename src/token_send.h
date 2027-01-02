@@ -41,10 +41,11 @@ signals:
 private:
     struct Source {
         QString definition, program, holding;
-        // The ATA program that derives holdings of the token: the one keeping this one, or, when
-        // the account itself is the holding, the network's. "" when none is known.
+        // The ATA program that keeps this holding and spends it, "" when the account itself is it.
         QString holdingProgram;
-        bool associated = false;  // spent through the ATA program, not by the account directly
+        // The one for the recipient's holding: the same, unless it was only found on chain, where
+        // anyone can put one that takes the tokens back. "" when none is known.
+        QString recipientProgram;
         bool valid() const { return !holding.isEmpty(); }
     };
     struct Mention {

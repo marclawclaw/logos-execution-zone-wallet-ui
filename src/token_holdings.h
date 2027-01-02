@@ -65,8 +65,11 @@ public:
     using Fetched = std::function<void(bool answered, const token_state::Account& account)>;
     void fetch(const QString& accountId, Fetched done);
 
-    // The ATA program for `program`'s tokens: the network's, else the book's; "" when none is known.
+    // The ATA program for `program`'s tokens: the network's, else one the person typed or approved
+    // for that token program; "" when none is known.
     QString holdingProgramFor(const QString& program) const;
+    // Whether `holdingProgram` is one of those, and not only found on chain.
+    bool trusts(const QString& program, const QString& holdingProgram) const;
 
     // The name of the token `definition` under `program`; null when there is no such token, or it
     // couldn't be read.

@@ -46,7 +46,7 @@ function recipientProblem(state) {
     case "token": return qsTr("That is a token's id, not an account.")
     case "private": return qsTr("That is one of your private accounts. Only public accounts can get tokens.")
     case "self": return qsTr("That is the account it's sent from.")
-    case "no_program": return qsTr("This token can only go to an account that is a holding of it itself: the program that keeps people's holdings of it isn't known here.")
+    case "no_program": return qsTr("This token can only go to an account that is a holding of it itself: the program that keeps people's holdings of it isn't known here. Add the token with that program to send it to others.")
     case "gone": return qsTr("This account doesn't hold that token any more.")
     default: return qsTr("Couldn't look up the recipient: the sequencer didn't answer.")
     }

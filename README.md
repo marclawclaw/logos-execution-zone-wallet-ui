@@ -128,8 +128,12 @@ its token id (*Add token*). The list of tokens is kept per network.
 
 **No token is ever shown as genuine.** The chain records a token's name, but not its symbol or its
 decimals, and anyone can make a token of any name. A token that another app asked to list, and the
-person agreed to, goes by its symbol, with "Listed by <app>". Any other goes by its token id, in base
-units, marked "Unverified", with the name it gives itself in quotes.
+person agreed to, goes by its symbol, with "Listed by <app>". Any other goes by its token id, in
+base units, marked "Unverified", with the name it gives itself in quotes.
+
+Tokens found in transactions stop joining the list once it holds 64, as anyone can send any number
+of made-up ones. A holding program that was only found that way never keeps what you send to others:
+only the network's, one you typed or one in a listing you agreed to does.
 
 **Private accounts are never looked up.** A holding's address is derived from its owner's, so asking
 the sequencer for a private account's holdings would tell it whose they are. A private account's page

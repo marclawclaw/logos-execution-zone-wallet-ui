@@ -52,15 +52,30 @@ bool TokenBook::lists(const Token& token) const {
 
 QString TokenBook::holdingProgramFor(const QString& program) const {
     for (const Token& t : m_tokens)
-        if (t.program == program)
+        if (t.program == program && t.source != Source::Discovered)
             return t.holdingProgram;
-    return m_tokens.isEmpty() ? QString() : m_tokens.first().holdingProgram;
+    return {};
 }
 
-bool TokenBook::follow(const QString& definition, const QString& program, const QString& holdingProgram) {
-    const Token token{definition, program, holdingProgram, {}, -1, {}};
-    if (m_network.isEmpty() || !valid(token) || has(token))
+bool TokenBook::trusts(const QString& program, const QString& holdingProgram) const {
+    return std::any_of(m_tokens.cbegin(), m_tokens.cend(), [&](const Token& t) {
+        return t.program == program && t.holdingProgram == holdingProgram && t.source != Source::Discovered;
+    });
+}
+
+bool TokenBook::follow(const QString& definition, const QString& program, const QString& holdingProgram, Source source) {
+    const Token token{definition, program, holdingProgram, {}, -1, {}, source};
+    if (m_network.isEmpty() || !valid(token))
         return false;
+    for (Token& t : m_tokens) {
+        if (!t.sameAs(token))
+            continue;
+        if (t.source == Source::Discovered && source == Source::Typed) {
+            t.source = source;
+            save();
+        }
+        return false;
+    }
     m_tokens.append(token);
     save();
     return true;
@@ -69,11 +84,13 @@ bool TokenBook::follow(const QString& definition, const QString& program, const 
 bool TokenBook::list(const Token& token) {
     if (m_network.isEmpty() || !token.listed() || !valid(token))
         return false;
+    // The replaced listing's holding program isn't the approved one any more.
     for (Token& t : m_tokens)
-        if (t.isToken(token.program, token.definition))
-            t = Token{t.definition, t.program, t.holdingProgram, {}, -1, {}};
+        if (t.listed() && t.isToken(token.program, token.definition))
+            t = Token{t.definition, t.program, t.holdingProgram, {}, -1, {}, Source::Discovered};
     m_tokens.removeIf([&](const Token& t) { return t.sameAs(token); });
     m_tokens.append(token);
+    m_tokens.last().source = Source::Approved;
     save();
     return true;
 }
@@ -89,7 +106,10 @@ bool TokenBook::valid(const Token& t) {
 QJsonObject TokenBook::toJson(const Token& t) {
     QJsonObject o{{QStringLiteral("definition"), t.definition},
                   {QStringLiteral("program"), t.program},
-                  {QStringLiteral("holdingProgram"), t.holdingProgram}};
+                  {QStringLiteral("holdingProgram"), t.holdingProgram},
+                  {QStringLiteral("source"), t.source == Source::Approved ? QStringLiteral("approved")
+                                             : t.source == Source::Typed  ? QStringLiteral("typed")
+                                                                          : QStringLiteral("discovered")}};
     if (t.listed()) {
         o.insert(QStringLiteral("symbol"), t.symbol);
         o.insert(QStringLiteral("decimals"), t.decimals);
@@ -99,9 +119,13 @@ QJsonObject TokenBook::toJson(const Token& t) {
 }
 
 TokenBook::Token TokenBook::fromJson(const QJsonObject& o) {
-    return {o.value(QStringLiteral("definition")).toString(), o.value(QStringLiteral("program")).toString(),
+    Token t{o.value(QStringLiteral("definition")).toString(), o.value(QStringLiteral("program")).toString(),
             o.value(QStringLiteral("holdingProgram")).toString(), o.value(QStringLiteral("symbol")).toString(),
             o.value(QStringLiteral("decimals")).toInt(-1), o.value(QStringLiteral("addedBy")).toString()};
+    t.source = t.listed()                                                                 ? Source::Approved
+               : o.value(QStringLiteral("source")).toString() == QLatin1String("typed") ? Source::Typed
+                                                                                          : Source::Discovered;
+    return t;
 }
 
 void TokenBook::save() const {

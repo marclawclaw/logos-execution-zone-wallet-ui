@@ -171,7 +171,7 @@ void TokenHoldings::checkCandidates(const std::shared_ptr<Reading>& r) {
                     continue;
                 readName(program, holding->definition, [this, r, program, holdingProgram, holding](const QString* name) {
                     if (name)
-                        m_book->follow(holding->definition, program, holdingProgram);
+                        m_book->follow(holding->definition, program, holdingProgram, TokenBook::Source::Discovered);
                     checkCandidates(r);
                 });
                 return;
@@ -289,6 +289,10 @@ QString TokenHoldings::holdingProgramFor(const QString& program) const {
     return m_ataProgram.isEmpty() ? m_book->holdingProgramFor(program) : m_ataProgram;
 }
 
+bool TokenHoldings::trusts(const QString& program, const QString& holdingProgram) const {
+    return !holdingProgram.isEmpty() && (holdingProgram == m_ataProgram || m_book->trusts(program, holdingProgram));
+}
+
 void TokenHoldings::add(int ticket, const QString& mint, const QString& holdingProgram) {
     const QString definition = token_state::idFromText(mint);
     const QString typed = token_state::idFromText(holdingProgram);
@@ -310,7 +314,7 @@ void TokenHoldings::add(int ticket, const QString& mint, const QString& holdingP
                 code = QStringLiteral("need_program");
                 break;
             }
-            if (m_book->follow(definition, s.program, keeper))
+            if (m_book->follow(definition, s.program, keeper, TokenBook::Source::Typed))
                 code = QString();
             else if (!code.isEmpty())
                 code = QStringLiteral("known");

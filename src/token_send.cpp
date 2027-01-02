@@ -23,9 +23,9 @@ TokenSend::Source TokenSend::sourceOf(const QString& from, const QString& token)
         const auto text = [&row](const char* field) { return row.value(QLatin1String(field)).toString(); };
         if (text("key") != token)
             continue;
-        const QString keeper = text("holdingProgram");
-        return {text("definition"), text("program"), text("holding"),
-                keeper.isEmpty() ? m_tokens->holdingProgramFor(text("program")) : keeper, !keeper.isEmpty()};
+        const QString program = text("program"), keeper = text("holdingProgram");
+        return {text("definition"), program, text("holding"), keeper,
+                m_tokens->trusts(program, keeper) ? keeper : m_tokens->holdingProgramFor(program)};
     }
     return {};
 }
@@ -90,11 +90,11 @@ void TokenSend::findRecipient(int ticket, const QString& from, const QString& to
 }
 
 void TokenSend::findHolding(int ticket, const Source& source, const QString& owner) {
-    if (source.holdingProgram.isEmpty()) {
+    if (source.recipientProgram.isEmpty()) {
         emit recipientFound(ticket, QStringLiteral("no_program"), {});
         return;
     }
-    const QString address = token_state::holdingAddress(source.holdingProgram, source.program, owner, source.definition);
+    const QString address = token_state::holdingAddress(source.recipientProgram, source.program, owner, source.definition);
     look(address, source.holding, [this, ticket, source, address](Read read, const Account& account) {
         const auto holding = account.holdingUnder(source.program);
         if (holding && holding->definition == source.definition)
@@ -109,7 +109,7 @@ QString TokenSend::transfer(const QString& from, const QString& token, const QSt
     const Source source = sourceOf(from, token);
     if (!source.valid())
         return tr("This account doesn't hold that token any more.");
-    if (!source.associated)
+    if (source.holdingProgram.isEmpty())
         return send({{from, source.program, true}, {toHolding, source.program}},
                     token_state::transferMessage(toHolding, amount), feeParamsJson, dryRun);
     return send({{from, source.holdingProgram, true}, {source.holding, source.program}, {toHolding, source.program}},
@@ -122,8 +122,8 @@ QString TokenSend::createHolding(const QString& from, const QString& token, cons
     const Source source = sourceOf(from, token);
     if (!source.valid())
         return tr("This account doesn't hold that token any more.");
-    const QString address = token_state::holdingAddress(source.holdingProgram, source.program, owner, source.definition);
-    return send({{from, source.holdingProgram, true}, {address, source.program}, {source.definition, source.program}},
+    const QString address = token_state::holdingAddress(source.recipientProgram, source.program, owner, source.definition);
+    return send({{from, source.recipientProgram, true}, {address, source.program}, {source.definition, source.program}},
                 token_state::ataCreateMessage(source.program, owner, source.definition), feeParamsJson, dryRun);
 }
 
