@@ -44,6 +44,7 @@ struct ActorState {
 };
 struct Account {
     bool found = false;
+    bool signedOnce = false;     // its nonce isn't 0: somebody has signed for it with a key
     QVector<ActorState> states;  // without the native token program's
 
     std::optional<Definition> definitionUnder(const QString& program) const;
@@ -52,6 +53,9 @@ struct Account {
     bool isProgram() const;
     bool isSomeDefinition() const;
     bool isSomeHolding() const;
+    // A program has data on it and no key has ever signed for it: a pool, a vault or the like, or
+    // somebody's unused account that a program wrote on, which looks the same.
+    bool looksProgramOwned() const;
 };
 Account readAccount(const QString& json);
 

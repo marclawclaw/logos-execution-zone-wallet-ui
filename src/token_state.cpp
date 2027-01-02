@@ -156,12 +156,18 @@ bool Account::isSomeHolding() const {
     return std::any_of(states.cbegin(), states.cend(), [](const ActorState& s) { return decodeHolding(s.data).has_value(); });
 }
 
+bool Account::looksProgramOwned() const {
+    return !signedOnce && std::any_of(states.cbegin(), states.cend(), [](const ActorState& s) { return !s.data.isEmpty(); });
+}
+
 Account readAccount(const QString& json) {
     Account account;
     const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
     if (!doc.isObject())
         return account;
     account.found = true;
+    const QString nonce = doc.object().value(QStringLiteral("nonce")).toString();
+    account.signedOnce = !nonce.isEmpty() && nonce != QLatin1String("0");
     for (const QJsonValue& entry : doc.object().value(QStringLiteral("actor_states")).toArray()) {
         const QString program = entry.toObject().value(QStringLiteral("program")).toString().toLower();
         if (program == QLatin1String(explorer::nativeTokenProgramHex()) || idBytes(program).isEmpty())

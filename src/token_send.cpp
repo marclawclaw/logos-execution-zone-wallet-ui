@@ -82,6 +82,7 @@ void TokenSend::findRecipient(int ticket, const QString& from, const QString& to
                                   : account.isProgram()        ? "program"
                                   : account.isSomeDefinition() ? "token"
                                   : account.isSomeHolding()    ? "other_token"
+                                  : account.looksProgramOwned() ? "program_owned"
                                                                : nullptr;
             if (problem) {
                 refuse(problem);

@@ -674,6 +674,24 @@ private slots:
         QCOMPARE(recipient(kOther), QStringLiteral("token"));
     }
 
+    void anAccountAProgramControlsIsNotPaid() {
+        hold(ata(kOwner));
+        const QString pool = account({state(id("d8"), "0102")});
+        lez().accounts[kOther] = pool;
+        QCOMPARE(recipient(kOther), QStringLiteral("program_owned"));
+        // A key has signed for it, so it can spend.
+        lez().accounts[kOther] = QString(pool).replace(R"("nonce":"0")", R"("nonce":"1")");
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+        // It has only got native coins.
+        lez().accounts[kOther] = account({state(QString(64, '0'), "05" + QString(30, '0'))});
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+        // It is the wallet's own, which has the key.
+        lez().accounts[kOther] = pool;
+        model->replaceFromVariantList({QVariantMap{{"account_id", kOwner}, {"is_public", true}},
+                                       QVariantMap{{"account_id", kOther}, {"is_public", true}}});
+        QCOMPARE(recipient(kOther), QStringLiteral("create"));
+    }
+
     void aProgramIsNotPaid() {
         hold(ata(kOwner));
         lez().accounts[kOther] = account({state(id("fe"), "0102")});

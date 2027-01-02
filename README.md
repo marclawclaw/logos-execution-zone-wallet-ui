@@ -144,7 +144,8 @@ has no token list, and a token can't be sent to one of the wallet's own private 
 paid is a holding of the token, not an account. So the app looks at the recipient first: an account
 that is a holding of the token is paid itself, any other at its associated holding. An account the
 chain has never seen is refused, unless it is this wallet's own: it may be a private account, whose
-tokens this app could neither show nor send. So are mints, programs and holdings of any other token,
+tokens this app could neither show nor send. So is one with a program's data that has never signed
+anything, such as a pool or a vault, and so are mints, programs and holdings of any other token,
 which no key signs for. Where there is none, the app says so, makes one in a transaction of its own,
 which the sender pays for, waits until it is in a block, then sends. Fees are paid in the native
 token.
