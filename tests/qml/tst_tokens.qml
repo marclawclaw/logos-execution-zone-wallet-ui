@@ -76,7 +76,7 @@ Item {
         }
 
         function test_every_refusal_has_its_own_words() {
-            const states = ["unseen", "program", "program_owned", "other_token", "token", "private", "self", "no_program", "gone", "unreadable"]
+            const states = ["unseen", "program", "program_owned", "other_token", "token", "private", "self", "no_program", "bad_address", "gone", "unreadable"]
             compare(new Set(states.map(Tokens.recipientProblem)).size, states.length)
         }
 

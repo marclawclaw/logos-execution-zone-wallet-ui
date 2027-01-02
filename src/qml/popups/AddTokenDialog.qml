@@ -79,8 +79,8 @@ LogosDialog {
             wrapMode: Text.WordWrap
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
-            text: qsTr("This network doesn't say which program keeps people's tokens. Give the id of its "
-                       + "associated token account (ATA) program.")
+            text: qsTr("This network doesn't say which program keeps people's tokens. Give the id of the "
+                       + "token's holding program, also called its associated token account (ATA) program.")
         }
         LogosTextField {
             id: programField
@@ -88,7 +88,7 @@ LogosDialog {
             Layout.fillWidth: true
             visible: root.needsProgram
             enabled: !root.busy
-            placeholderText: qsTr("Program id")
+            placeholderText: qsTr("Holding program id")
             onTextChanged: root.errorText = ""
         }
         LogosText {

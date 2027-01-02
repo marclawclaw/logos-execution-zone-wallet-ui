@@ -93,7 +93,7 @@ class LEZWalletBackend
     // is a mint; "program", it is a deployed program; "program_owned", it has a program's data and has
     // never signed, as a pool or a vault; "private", one of this wallet's private accounts, which is
     // never asked about; "self"; "no_program", no holding program is known, so only an account that is
-    // a holding, or has one under the sender's, can be paid; "gone", `from` doesn't hold the token any more; "unreadable", the
+    // a holding, or has one under the sender's, can be paid; "bad_address", `to` is no address; "gone", `from` doesn't hold the token any more; "unreadable", the
     // sequencer didn't answer.
     SLOT(void findTokenRecipient(int ticket, QString fromHex, QString token, QString toHex))
     SIGNAL(tokenRecipientFound(int ticket, QString state, QString holding))
