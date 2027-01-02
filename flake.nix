@@ -93,7 +93,14 @@
                    and (.params | any(.name == "effect" and .required))
                    and (.result | any(.name == "accounts" and .required)))' "$meta" > /dev/null \
             || { echo "FAIL: the backend's metadata.json does not provide lez.accounts.select with its params and result"; exit 1; }
-          echo "PASS: the backend's metadata.json provides lez.choose_deposit_account and lez.accounts.select, and asks for what the app asks"
+          # lez.accounts.automate, whose expiresAt is a number or null: intents_module refuses an answer that
+          # isn't of its declared type, so it declares none.
+          jq -e '.provides | any(.intent == "lez.accounts.automate"
+                   and ([.params[] | select(.required) | .name] == ["purpose", "module", "account", "program", "instructions"])
+                   and ([.result[] | select(.required) | .name] == ["state", "id", "module", "account", "expiresAt"])
+                   and (.result | any(.name == "expiresAt" and (has("type") | not))))' "$meta" > /dev/null \
+            || { echo "FAIL: the backend's metadata.json does not provide lez.accounts.automate with its params and result"; exit 1; }
+          echo "PASS: the backend's metadata.json provides lez.choose_deposit_account, lez.accounts.select and lez.accounts.automate, and asks for what the app asks"
           touch $out
         '';
 
@@ -106,7 +113,7 @@
           touch $out
         '';
 
-      # LezIntents and ExplorerService end to end, against fake modules (tests/backend).
+      # LezIntents, LezAutomation and ExplorerService end to end, against fake modules (tests/backend).
       backendTest = system:
         let pkgs = pkgsFor system;
         in pkgs.stdenv.mkDerivation {
@@ -121,7 +128,12 @@
           cmakeDir = "../tests/backend";
           cmakeFlags = [ "-DLOGOS_SDK_INCLUDE=${logos-module-builder.inputs.logos-cpp-sdk}/cpp" ];
           doCheck = true;
-          checkPhase = "QT_QPA_PLATFORM=offscreen ./backend_test && QT_QPA_PLATFORM=offscreen ./accounts_select_test && QT_QPA_PLATFORM=offscreen ./explorer_service_test";
+          checkPhase = ''
+            export QT_QPA_PLATFORM=offscreen
+            for t in backend_test accounts_select_test accounts_automate_test automation_grants_test automation_test explorer_service_test; do
+              ./$t || exit 1
+            done
+          '';
           installPhase = "touch $out";
         };
     in
