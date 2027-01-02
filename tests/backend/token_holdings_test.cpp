@@ -752,7 +752,7 @@ private slots:
         QCOMPARE(recipient(kPrivate), QStringLiteral("private"));
         QCOMPARE(recipient(kOwner), QStringLiteral("self"));
         QCOMPARE(recipient(ata(kOwner)), QStringLiteral("self"));
-        QCOMPARE(recipient(QStringLiteral("nope")), QStringLiteral("gone"));
+        QCOMPARE(recipient(QStringLiteral("nope")), QStringLiteral("bad_address"));
         QVERIFY(lez().accountReads.isEmpty());
     }
 

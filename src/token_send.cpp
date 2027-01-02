@@ -52,7 +52,7 @@ void TokenSend::findRecipient(int ticket, const QString& from, const QString& to
     const Source source = sourceOf(from, token);
     const QString owner = token_state::idFromText(to);
     if (!source.valid() || owner.isEmpty()) {
-        refuse("gone");
+        refuse(owner.isEmpty() ? "bad_address" : "gone");
         return;
     }
     if (owner == from || owner == source.holding) {
