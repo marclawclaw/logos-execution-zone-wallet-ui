@@ -56,8 +56,7 @@ public:
     // The app is closing: nothing is asked or answered from here on.
     void stop();
 
-    // Follow a token by its mint id, as typed, kept by `holdingProgram` ("" for the network's, or
-    // one in the book). Answered by added(ticket, code), as LEZWalletBackend.rep says.
+    // Follow a token by its mint id, as typed, kept by `holdingProgram` ("" for the network's). Answered by added(ticket, code), as LEZWalletBackend.rep says.
     void add(int ticket, const QString& mint, const QString& holdingProgram);
 
     // One account from the sequencer. `answered` is false when the call itself failed; not found
@@ -65,11 +64,10 @@ public:
     using Fetched = std::function<void(bool answered, const token_state::Account& account)>;
     void fetch(const QString& accountId, Fetched done);
 
-    // The ATA program for `program`'s tokens: the network's, else one the person typed or approved
-    // for that token program; "" when none is known.
-    QString holdingProgramFor(const QString& program) const;
-    // Whether `holdingProgram` is one of those, and not only found on chain.
-    bool trusts(const QString& program, const QString& holdingProgram) const;
+    // The ATA program to make a holding of this token under: `current`, which keeps the sender's, if
+    // the person chose it for this token, else the one they did choose, else the network's; "" when
+    // none is known.
+    QString newHoldingProgram(const QString& program, const QString& definition, const QString& current) const;
 
     // What the person is asked before `token`, called `name` on the chain, is listed: as
     // LEZWalletBackend.rep's tokenOffered, without the request.

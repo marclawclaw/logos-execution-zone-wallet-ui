@@ -50,16 +50,18 @@ bool TokenBook::lists(const Token& token) const {
     return known && known->sameAs(token) && known->symbol == token.symbol && known->decimals == token.decimals;
 }
 
-QString TokenBook::holdingProgramFor(const QString& program) const {
-    for (const Token& t : m_tokens)
-        if (t.program == program && t.source != Source::Discovered)
-            return t.holdingProgram;
-    return {};
+QString TokenBook::holdingProgramFor(const QString& program, const QString& definition) const {
+    if (const Token* listed = listing(program, definition))
+        return listed->holdingProgram;
+    const auto typed = std::find_if(m_tokens.crbegin(), m_tokens.crend(), [&](const Token& t) {
+        return t.isToken(program, definition) && t.source == Source::Typed;
+    });
+    return typed == m_tokens.crend() ? QString() : typed->holdingProgram;
 }
 
-bool TokenBook::trusts(const QString& program, const QString& holdingProgram) const {
+bool TokenBook::trusts(const QString& program, const QString& definition, const QString& holdingProgram) const {
     return std::any_of(m_tokens.cbegin(), m_tokens.cend(), [&](const Token& t) {
-        return t.program == program && t.holdingProgram == holdingProgram && t.source != Source::Discovered;
+        return t.isToken(program, definition) && t.holdingProgram == holdingProgram && t.source != Source::Discovered;
     });
 }
 
@@ -75,14 +77,11 @@ bool TokenBook::follow(const QString& definition, const QString& program, const 
     const Token token{definition, program, holdingProgram, {}, -1, {}, source};
     if (m_network.isEmpty() || !valid(token))
         return false;
-    for (Token& t : m_tokens) {
-        if (!t.sameAs(token))
-            continue;
-        if (t.source == Source::Discovered && source == Source::Typed) {
-            t.source = source;
-            save();
-        }
-        return false;
+    const auto known = std::find_if(m_tokens.cbegin(), m_tokens.cend(), [&](const Token& t) { return t.sameAs(token); });
+    if (known != m_tokens.cend()) {
+        if (known->source != Source::Discovered || source != Source::Typed)
+            return false;
+        m_tokens.erase(known);
     }
     m_tokens.append(token);
     save();

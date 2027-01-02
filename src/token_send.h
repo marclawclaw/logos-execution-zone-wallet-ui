@@ -43,8 +43,9 @@ private:
         QString definition, program, holding;
         // The ATA program that keeps this holding and spends it, "" when the account itself is it.
         QString holdingProgram;
-        // The one for the recipient's holding: the same, unless it was only found on chain, where
-        // anyone can put one that takes the tokens back. "" when none is known.
+        // The one a holding is made under for the recipient (TokenHoldings::newHoldingProgram): never
+        // one that was only found on chain, where anyone can put one that takes the tokens back. ""
+        // when none is known.
         QString recipientProgram;
         bool valid() const { return !holding.isEmpty(); }
     };
@@ -60,6 +61,7 @@ private:
     void look(const QString& accountId, const QString& witness,
               std::function<void(Read, const token_state::Account&)> done);
     void findHolding(int ticket, const Source& source, const QString& owner);
+    void lookForHolding(int ticket, const Source& source, const QString& owner, QStringList programs);
     // The first mention receives `message`.
     QString send(const QList<Mention>& mentions, const QByteArray& message, const QString& feeParamsJson, bool dryRun);
 

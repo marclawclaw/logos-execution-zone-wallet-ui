@@ -134,7 +134,7 @@ program can have a token of the same id. Two listed ones of one id show theirs t
 
 Tokens found in transactions stop joining the list once it holds 64, as anyone can send any number
 of made-up ones. A holding program that was only found that way never keeps what you send to others:
-only the network's, one you typed or one in a listing you agreed to does.
+only the network's, or one that you typed or agreed to in a listing for that same token, does.
 
 **Private accounts are never looked up.** A holding's address is derived from its owner's, so asking
 the sequencer for a private account's holdings would tell it whose they are. A private account's page
@@ -150,7 +150,7 @@ which the sender pays for, waits until it is in a block, then sends. Fees are pa
 token.
 
 `metadata.json`'s `lez_networks` has the ATA program of a network, as `ata_program`. On a network
-without one, *Add token* asks for it, unless a token followed already names one.
+without one, *Add token* asks for it; it is used for that token alone.
 
 ## Intents
 

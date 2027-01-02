@@ -301,12 +301,11 @@ QVector<TokenHoldings::Holding> TokenHoldings::lastKnown(const QString& account,
     return known;
 }
 
-QString TokenHoldings::holdingProgramFor(const QString& program) const {
-    return m_ataProgram.isEmpty() ? m_book->holdingProgramFor(program) : m_ataProgram;
-}
-
-bool TokenHoldings::trusts(const QString& program, const QString& holdingProgram) const {
-    return !holdingProgram.isEmpty() && (holdingProgram == m_ataProgram || m_book->trusts(program, holdingProgram));
+QString TokenHoldings::newHoldingProgram(const QString& program, const QString& definition, const QString& current) const {
+    if (m_book->trusts(program, definition, current))
+        return current;
+    const QString chosen = m_book->holdingProgramFor(program, definition);
+    return chosen.isEmpty() ? m_ataProgram : chosen;
 }
 
 QVariantMap TokenHoldings::offer(const TokenBook::Token& token, const QString& name) const {
@@ -339,12 +338,13 @@ void TokenHoldings::add(int ticket, const QString& mint, const QString& holdingP
         for (const token_state::ActorState& s : account.states) {
             if (!token_state::decodeDefinition(s.data))
                 continue;
-            const QString keeper = typed.isEmpty() ? holdingProgramFor(s.program) : typed;
+            const QString keeper = typed.isEmpty() ? m_ataProgram : typed;
             if (keeper.isEmpty()) {
                 code = QStringLiteral("need_program");
                 break;
             }
-            if (m_book->follow(definition, s.program, keeper, TokenBook::Source::Typed))
+            if (m_book->follow(definition, s.program, keeper,
+                               typed.isEmpty() ? TokenBook::Source::Discovered : TokenBook::Source::Typed))
                 code = QString();
             else if (!code.isEmpty())
                 code = QStringLiteral("known");
