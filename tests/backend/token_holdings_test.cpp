@@ -657,6 +657,9 @@ private slots:
         hold(ata(kOwner));
         QCOMPARE(recipient(kOther), QStringLiteral("unseen"));
         QVERIFY(!lez().accountReads.contains(ata(kOther)));
+        // Nor if somebody made a holding for it: anyone can.
+        lez().accounts[ata(kOther)] = account({state(kToken, holdingData(kMint))});
+        QCOMPARE(recipient(kOther), QStringLiteral("unseen"));
     }
 
     void aHoldingUnderAnyProgramIsNotPaid() {

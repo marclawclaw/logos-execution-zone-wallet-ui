@@ -89,7 +89,7 @@ class LEZWalletBackend
     // Answered by tokenRecipientFound(ticket, state, holding). state: "ready", `holding` is what to
     // pay: the account itself, or its associated holding; "create", it has none yet and
     // createTokenHolding makes one (ask again until it is there); "unseen", it isn't on chain, so it
-    // may be somebody's private account; "other_token", it is a holding of another token; "token", it
+    // may be somebody's private account, even one with a holding of the token already; "other_token", it is a holding of another token; "token", it
     // is a mint; "program", it is a deployed program; "program_owned", it has a program's data and has
     // never signed, as a pool or a vault; "private", one of this wallet's private accounts, which is
     // never asked about; "self"; "no_program", no holding program is known, so only an account that is

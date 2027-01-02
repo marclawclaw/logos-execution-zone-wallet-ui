@@ -57,7 +57,7 @@ function recipientProblem(state) {
     switch (state) {
     case "ready": return ""
     case "create": return qsTr("The recipient has no account for this token yet. Check the fee, then send again.")
-    case "unseen": return qsTr("This account hasn't received anything yet, and may be a private one, which can't be paid this way. It has to receive something first.")
+    case "unseen": return qsTr("The chain has no public account at this address, so it may be a private one, which can't be paid this way. It can be paid once it has received some %1.").arg(Units.SYMBOL)
     case "program": return qsTr("That is a program, not an account anyone can spend from.")
     case "program_owned": return qsTr("This account has a program's data and has never sent anything, so a program may control it, as with a pool or a vault. Tokens sent to it could be lost.")
     case "other_token": return qsTr("That account holds another token, so it can't get this one.")
